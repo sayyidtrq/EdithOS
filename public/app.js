@@ -1,41 +1,102 @@
-// AI Orchestrator front end. Plain JavaScript, no build step.
-const $ = (s) => document.querySelector(s);
+// AI Orchestrator front end. Plain JavaScript, no build step, no packages.
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-let providers = [];          // from providers.json via the server
+// Line icons (lucide shapes), 16px, 1.5 stroke, colored by the text around them.
+const ICONS = {
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  compare: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
+  sessions: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  usage: '<path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  send: '<path d="m5 12 7-7 7 7M12 19V5"/>',
+  terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  continue: '<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+};
+const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+$$("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+
+// ---------- state ----------
+
+let providers = [];
 const byId = {};
-let current = store.get("provider", null);   // provider used in chat
-let modelChoice = store.get("models", {});   // provider id -> model id
-let chats = store.get("chats", []);          // [{id, title, at, messages: [...]}]
+let current = store.get("provider", null);   // AI used in chat
+const modelChoice = store.get("models", {}); // provider id -> model id
+let chats = store.get("chats", []);          // [{id, title, at, cwd, sessions: {pid: {id, seen, name}}, messages}]
 let activeChat = null;
-let busy = false;
+let recentFolders = store.get("recentFolders", []);
+const skills = { list: [], commands: [], loaded: false, loading: null, provider: null };
 
 // ---------- helpers ----------
 
-function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const secs = (ms) => (ms / 1000).toFixed(1) + "s";
+const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
+const shortId = (id) => String(id || "").slice(0, 8);
+const baseName = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+const folderName = (cwd) => (cwd ? baseName(cwd) : "Temp folder");
 
-function logo(p, big) {
+function ago(t) {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  if (s < 86400 * 30) return Math.round(s / 86400) + " d ago";
+  return new Date(t).toLocaleDateString();
+}
+
+function until(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (!(ms > 0)) return "";
+  const h = Math.floor(ms / 36e5), m = Math.round((ms % 36e5) / 6e4);
+  return h >= 24 ? `Resets in ${Math.floor(h / 24)} d ${h % 24} h` : h ? `Resets in ${h} h ${m} min` : `Resets in ${m} min`;
+}
+
+function logo(p, size) {
   const el = document.createElement("span");
-  el.className = "logo" + (big ? " big" : "");
+  el.className = "logo" + (size ? " " + size : "");
+  const letter = () => { el.textContent = ((p && p.name) || "?")[0]; el.style.background = (p && p.color) || "#888"; };
   if (p && p.logo) {
     const img = document.createElement("img");
     img.src = p.logo; img.alt = "";
-    img.onerror = () => { el.textContent = (p.name || "?")[0]; el.style.background = p.color; img.remove(); };
+    img.onerror = () => { img.remove(); letter(); };
     el.appendChild(img);
-  } else {
-    el.textContent = ((p && p.name) || "?")[0];
-    el.style.background = (p && p.color) || "#888";
-  }
+  } else letter();
   return el;
 }
 
 function modelLabel(p, id) {
-  if (!p) return id;
-  const m = (p.models || []).find((x) => x.id === id);
+  const m = p && (p.models || []).find((x) => x.id === id);
   return m ? m.label : id || "Default";
+}
+const modelOf = (p) => modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
+
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2400);
+}
+function copyText(text, msg = "Copied") {
+  navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy"));
+}
+
+async function api(path) {
+  try { return await (await fetch(path)).json(); }
+  catch { return { ok: false, error: "Can't reach the app server. Is its window still open?" }; }
+}
+async function post(path, body) {
+  try { return await (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json(); }
+  catch { return { ok: false, error: "Can't reach the app server. Is its window still open?" }; }
 }
 
 // Small, safe Markdown renderer: HTML is escaped first.
@@ -52,9 +113,8 @@ function md(src) {
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   const out = [];
-  let list = null;
+  let list = null, para = [];
   const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-  let para = [];
   const flush = () => { if (para.length) { out.push(`<p>${inline(para.join("<br>"))}</p>`); para = []; } };
   for (const line of s.split("\n")) {
     let m;
@@ -70,88 +130,153 @@ function md(src) {
   return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
 }
 
-function copy(text, btn) {
-  navigator.clipboard.writeText(text).then(() => { const o = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = o), 1200); });
+// Live timers (".timer[data-start]") tick only while something is running.
+let ticking = null;
+function tick() {
+  if (ticking) return;
+  ticking = setInterval(() => {
+    const els = $$(".timer[data-start]");
+    if (!els.length) { clearInterval(ticking); ticking = null; return; }
+    const now = Date.now();
+    for (const e of els) e.textContent = secs(now - Number(e.dataset.start));
+  }, 100);
 }
-
-async function askServer(provider, model, messages) {
-  try {
-    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, model, messages }) });
-    return await r.json();
-  } catch {
-    return { ok: false, error: "Can't reach the app server. Is its window still open?" };
-  }
-}
+const liveLight = (p, start) => `<span class="light live" style="--pc:${esc(p.color)}"></span><span class="timer" data-start="${start}">0.0s</span>`;
 
 function autoGrow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 240) + "px"; }
 
 // ---------- views ----------
 
-document.querySelectorAll(".nav").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
+$$(".nav-row").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
 function showView(v) {
-  document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
+  $$(".nav-row").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  $$(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
   store.set("view", v);
+  if (v === "usage") loadUsage();
+  if (v === "sessions") loadSessions();
+  if (v === "chat") $("#chatInput").focus();
 }
 
-// ---------- chat: provider + model ----------
+// ---------- chat: AI, model, folder ----------
+
+function setCurrent(id) {
+  if (!byId[id]) return;
+  current = id; store.set("provider", id);
+  renderPickers(); renderModels(); renderChat();
+}
 
 function renderPickers() {
   const box = $("#pickers"); box.innerHTML = "";
   for (const p of providers) {
     const b = document.createElement("button");
-    b.className = "pick" + (p.id === current ? " on" : "") + (p.installed ? "" : " missing");
-    b.style.setProperty("--pc", p.color);
-    b.title = (p.installed ? p.goodFor || p.name : `Not installed. ${p.login}`);
-    b.appendChild(logo(p));
-    b.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span>`);
-    b.onclick = () => { current = p.id; store.set("provider", current); renderPickers(); renderModels(); };
+    b.type = "button";
+    b.className = (p.id === current ? "on" : "") + (p.installed ? "" : " missing");
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", p.id === current);
+    b.title = p.installed ? p.goodFor || p.name : `Not installed. ${p.login}`;
+    b.append(logo(p), Object.assign(document.createElement("span"), { textContent: p.name }));
+    b.onclick = () => setCurrent(p.id);
     box.appendChild(b);
   }
   const p = byId[current];
-  $("#chatInput").placeholder = p ? `Message ${p.name}...` : "Message...";
+  $("#chatInput").placeholder = p ? `Message ${p.name}` : "Message";
 }
 
 function fillModelSelect(sel, p) {
   sel.innerHTML = "";
-  const chosen = modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
+  const chosen = modelOf(p);
   const list = [...p.models];
   if (chosen && !list.some((m) => m.id === chosen)) list.push({ id: chosen, label: chosen });
   for (const m of list) sel.add(new Option(m.label, m.id, false, m.id === chosen));
-  sel.add(new Option("Other model...", "__other__"));
+  sel.add(new Option("Other model", "__other__"));
   sel.onchange = () => {
-    let v = sel.value;
-    if (v === "__other__") {
-      v = (window.prompt(`Type a model name for ${p.name}:`) || "").trim();
-      if (!v) { fillModelSelect(sel, p); return; }
+    if (sel.value === "__other__") {
+      fillModelSelect(sel, p);
+      showView("chat"); setCurrent(p.id);
+      const t = $("#chatInput"); t.value = "/model "; t.focus(); renderSlash();
+      return;
     }
-    modelChoice[p.id] = v; store.set("models", modelChoice);
-    renderModels(); renderCompare();
+    setModel(p, sel.value);
   };
+}
+
+function setModel(p, id) {
+  modelChoice[p.id] = id; store.set("models", modelChoice);
+  renderModels(); renderCompare(); renderChat();
 }
 
 function renderModels() {
   const p = byId[current]; if (!p) return;
   fillModelSelect($("#modelSel"), p);
-  $("#refreshModels").style.display = p.canListModels ? "" : "none";
+  $("#refreshModels").hidden = !p.canListModels;
 }
 
 $("#refreshModels").onclick = async () => {
   const p = byId[current]; const btn = $("#refreshModels");
-  btn.disabled = true; btn.textContent = "…";
-  try {
-    const r = await (await fetch("/api/models?provider=" + encodeURIComponent(p.id))).json();
-    if (r.ok && r.models.length > 1) { p.models = r.models; store.set("modelList:" + p.id, r.models); renderModels(); renderCompare(); }
-    else alert(r.error || "The tool did not return any models.");
-  } finally { btn.disabled = false; btn.textContent = "↻"; }
+  btn.disabled = true;
+  const r = await api("/api/models?provider=" + encodeURIComponent(p.id));
+  btn.disabled = false;
+  if (r.ok && r.models.length > 1) {
+    p.models = r.models; store.set("modelList:" + p.id, r.models);
+    renderModels(); renderCompare(); toast(`${r.models.length - 1} models from ${p.name}`);
+  } else toast(r.error || "The tool did not return any models");
 };
 
-// ---------- chat: conversations ----------
+function renderFolder() {
+  const c = activeChat;
+  const b = $("#folderBtn");
+  b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
+  b.title = c.cwd ? `This chat works in ${c.cwd}` : "This chat works in an empty temp folder";
+}
 
-function saveChats() { store.set("chats", chats.slice(0, 200)); }
+async function setFolder(chat, input) {
+  const r = await api("/api/folder?path=" + encodeURIComponent(input || ""));
+  if (!r.ok) return r.error;
+  const cwd = r.isTemp ? "" : r.path;
+  if (cwd !== (chat.cwd || "")) {
+    chat.cwd = cwd;
+    if (Object.keys(chat.sessions || {}).length) chat.sessions = {}; // sessions belong to their folder
+    if (chat.messages.length) chat.messages.push({ role: "note", content: `Folder changed to ${folderName(cwd)}. Each AI starts a new session there` });
+  }
+  if (cwd) { recentFolders = [cwd, ...recentFolders.filter((f) => f !== cwd)].slice(0, 8); store.set("recentFolders", recentFolders); }
+  store.set("lastFolder", cwd);
+  saveChats(); renderChatList(); renderChat();
+  toast(cwd ? `Folder: ${cwd}` : "Using the empty temp folder");
+  return "";
+}
+
+const dlg = $("#folderDlg");
+function openFolderDialog() {
+  $("#folderInput").value = activeChat.cwd || "";
+  $("#folderErr").textContent = "";
+  const rec = $("#folderRecent"); rec.innerHTML = "";
+  for (const f of recentFolders) {
+    const b = document.createElement("button"); b.type = "button";
+    b.innerHTML = icon("folder") + esc(f); b.title = f;
+    b.onclick = () => { $("#folderInput").value = f; };
+    rec.appendChild(b);
+  }
+  dlg.showModal(); $("#folderInput").select();
+}
+$("#folderBtn").onclick = openFolderDialog;
+$("#folderCancel").onclick = () => dlg.close();
+$("#folderTemp").onclick = async () => { await setFolder(activeChat, ""); dlg.close(); };
+$("#folderForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const err = await setFolder(activeChat, $("#folderInput").value);
+  if (err) $("#folderErr").textContent = err; else dlg.close();
+};
+
+// ---------- chat: list and messages ----------
+
+function saveChats() {
+  store.set("chats", chats.slice(0, 200).map(({ pending, ...c }) => c));
+}
+
+const draft = () => ({ id: Date.now().toString(36), title: "", at: Date.now(), cwd: store.get("lastFolder", ""), sessions: {}, messages: [] });
 
 function newChat() {
-  activeChat = null; renderChat(); renderChatList(); showView("chat"); $("#chatInput").focus();
+  activeChat = draft();
+  renderChatList(); renderChat(); showView("chat");
 }
 $("#newChat").onclick = newChat;
 
@@ -159,35 +284,97 @@ function renderChatList() {
   const ul = $("#chatList"); ul.innerHTML = "";
   for (const c of chats) {
     const li = document.createElement("li");
-    if (activeChat && c.id === activeChat.id) li.className = "on";
+    if (c === activeChat) li.className = "on";
     const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
-    li.appendChild(logo(byId[lastAi ? lastAi.provider : c.provider]));
-    li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title)}</span>`);
-    const del = document.createElement("button"); del.textContent = "✕"; del.title = "Delete chat";
-    del.onclick = (e) => { e.stopPropagation(); chats = chats.filter((x) => x.id !== c.id); if (activeChat && activeChat.id === c.id) activeChat = null; saveChats(); renderChatList(); renderChat(); };
+    li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
+    li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}</span>`);
+    const del = document.createElement("button");
+    del.className = "del"; del.title = "Delete chat"; del.setAttribute("aria-label", "Delete chat"); del.innerHTML = icon("x");
+    del.onclick = (e) => {
+      e.stopPropagation();
+      chats = chats.filter((x) => x !== c);
+      if (activeChat === c) activeChat = draft();
+      saveChats(); renderChatList(); renderChat(); toast("Chat deleted");
+    };
     li.appendChild(del);
     li.onclick = () => { activeChat = c; renderChatList(); renderChat(); showView("chat"); };
     ul.appendChild(li);
   }
 }
 
-function renderChat() {
-  const box = $("#messages"); box.innerHTML = "";
-  if (!activeChat || !activeChat.messages.length) {
-    const p = byId[current];
-    const e = document.createElement("div"); e.className = "empty";
-    if (p) e.appendChild(logo(p, true));
-    e.insertAdjacentHTML("beforeend", `<h2>${p ? esc(p.name) : "Pick an AI"}</h2><div>${p && p.goodFor ? esc(p.goodFor) : ""}</div>`);
-    box.appendChild(e);
-    return;
+function resumeCommand(p, id, cwd) {
+  const cmd = (p.resumeHint || "").replace("{session}", id);
+  return cwd ? `cd "${cwd}"; ${cmd}` : cmd;
+}
+
+function renderInfo() {
+  const box = $("#chatInfo"); box.innerHTML = "";
+  const ids = Object.keys(activeChat.sessions || {}).filter((id) => byId[id]);
+  if (!ids.length) return;
+  box.insertAdjacentHTML("beforeend", `<span class="label">Sessions</span>`);
+  for (const id of ids) {
+    const p = byId[id], s = activeChat.sessions[id];
+    const b = document.createElement("button");
+    b.className = "sess-chip";
+    b.title = p.resumeHint ? `Copy the command to continue in a terminal:\n${resumeCommand(p, s.id, activeChat.cwd)}` : s.id;
+    b.append(logo(p));
+    b.insertAdjacentHTML("beforeend", `<span class="n">${esc(s.name || p.name)}</span><span class="mono">${esc(shortId(s.id))}</span>`);
+    b.onclick = () => p.resumeHint ? copyText(resumeCommand(p, s.id, activeChat.cwd), "Terminal command copied") : copyText(s.id, "Session id copied");
+    box.appendChild(b);
   }
+}
+
+function renderStart(box) {
+  const wrap = document.createElement("div"); wrap.className = "start";
+  wrap.innerHTML = `<h1>Ask one AI, or all of them</h1><p>Each one runs through its own app, signed in with your subscription. Pick who answers</p>`;
+  const grid = document.createElement("div"); grid.className = "ai-cards";
+  for (const p of providers) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ai-card" + (p.id === current ? " on" : "") + (p.installed ? "" : " missing");
+    const top = document.createElement("div"); top.className = "top";
+    top.append(logo(p, "lg"));
+    top.insertAdjacentHTML("beforeend", `<div><div class="nm">${esc(p.name)}</div><div class="co">${esc(p.company || "")}</div></div>`);
+    card.append(top);
+    card.insertAdjacentHTML("beforeend", `<div class="gf">${esc(p.goodFor || "")}</div>
+      <div class="ft"><span class="light ${p.installed ? "done" : "idle"}" style="--pc:${esc(p.color)}"></span>${p.installed ? esc(modelLabel(p, modelOf(p))) : "Not installed"}</div>`);
+    card.onclick = () => { setCurrent(p.id); $("#chatInput").focus(); };
+    if (!p.installed) card.title = p.login;
+    grid.appendChild(card);
+  }
+  wrap.appendChild(grid);
+  const tips = document.createElement("div"); tips.className = "tips";
+  tips.innerHTML = `<span>Try</span>`;
+  for (const c of ["/model", "/folder", "/skills", "/sessions", "/usage", "/compare"]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = c;
+    b.onclick = () => { const t = $("#chatInput"); t.value = c + " "; t.focus(); renderSlash(); };
+    tips.appendChild(b);
+  }
+  wrap.appendChild(tips);
+  box.appendChild(wrap);
+}
+
+function renderChat() {
+  if (!activeChat) activeChat = draft();
+  renderFolder(); renderInfo();
+  const box = $("#messages"); box.innerHTML = "";
+  $("#chatSend").disabled = !!activeChat.pending;
+  if (!activeChat.messages.length) { renderStart(box); return; }
   for (const m of activeChat.messages) box.appendChild(messageEl(m));
-  if (busy && activeChat.pending) box.appendChild(typingEl(activeChat.pending));
+  if (activeChat.pending) box.appendChild(runningEl(activeChat.pending));
   box.scrollTop = box.scrollHeight;
+}
+
+function whoEl(p, model) {
+  const who = document.createElement("div"); who.className = "who";
+  who.append(logo(p));
+  who.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, model))}</span>`);
+  return who;
 }
 
 function messageEl(m) {
   const el = document.createElement("div");
+  if (m.role === "note") { el.className = "msg note"; el.textContent = m.content; return el; }
   if (m.role === "user") {
     el.className = "msg user";
     el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
@@ -195,155 +382,521 @@ function messageEl(m) {
   }
   const p = byId[m.provider] || { name: m.provider, color: "#888" };
   el.className = "msg ai" + (m.error ? " err" : "");
-  const who = document.createElement("div"); who.className = "who";
-  who.appendChild(logo(p));
-  who.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, m.model))}</span>`);
-  el.appendChild(who);
+  el.append(whoEl(p, m.model));
   const body = document.createElement("div"); body.className = "body md";
   if (m.error) body.textContent = m.content; else body.innerHTML = md(m.content);
-  el.appendChild(body);
+  el.append(body);
   const tools = document.createElement("div"); tools.className = "tools";
-  tools.insertAdjacentHTML("beforeend", `<span>${m.ms ? (m.ms / 1000).toFixed(1) + "s" : ""}</span>`);
-  const cp = document.createElement("button"); cp.textContent = "Copy"; cp.onclick = () => copy(m.content, cp);
-  tools.appendChild(cp);
-  el.appendChild(tools);
+  const meta = [m.ms ? secs(m.ms) : "", m.tokens ? `${num(m.tokens.in + m.tokens.out)} tokens` : ""].filter(Boolean).join(" · ");
+  tools.insertAdjacentHTML("beforeend", `<span class="mono">${esc(meta)}</span>`);
+  const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy";
+  cp.onclick = () => copyText(m.content);
+  tools.append(cp);
+  el.append(tools);
   return el;
 }
 
-function typingEl(pending) {
+function runningEl(pending) {
   const p = byId[pending.provider];
   const el = document.createElement("div"); el.className = "msg ai";
-  const who = document.createElement("div"); who.className = "who";
-  who.appendChild(logo(p));
-  who.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, pending.model))}</span>`);
-  el.appendChild(who);
-  el.insertAdjacentHTML("beforeend", `<div class="body typing"><span></span><span></span><span></span></div>`);
+  el.append(whoEl(p, pending.model));
+  el.insertAdjacentHTML("beforeend", `<div class="running">${liveLight(p, pending.start)}</div>`);
+  tick();
   return el;
+}
+
+// Messages an AI should get: for a resumed session only what it hasn't seen, otherwise the whole chat.
+function wire(p, list) {
+  return list.filter((m) => (m.role === "user" || m.role === "assistant") && !m.error).map((m) => ({
+    role: m.role, content: m.content,
+    name: m.role === "assistant" && m.provider !== p.id ? (byId[m.provider] || {}).name || m.provider : "",
+  }));
+}
+
+async function askInChat(chat, p, model) {
+  const sess = p.canResume && chat.sessions[p.id];
+  if (sess) {
+    const res = await post("/api/ask", { provider: p.id, model, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" });
+    if (!res.sessionLost) return { res, name: sess.name };
+    delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
+  }
+  const name = p.canName ? chat.title : "";
+  const res = await post("/api/ask", { provider: p.id, model, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" });
+  return { res, name };
 }
 
 async function sendChat(text) {
   const p = byId[current];
-  if (!p || busy || !text.trim()) return;
-  if (!activeChat) {
-    activeChat = { id: Date.now().toString(36), title: text.trim().slice(0, 60), at: Date.now(), provider: p.id, messages: [] };
-    chats.unshift(activeChat);
-  }
   const chat = activeChat;
-  const model = modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
+  if (!p || chat.pending || !text.trim()) return;
+  if (!chats.includes(chat)) { chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat); }
+  const model = modelOf(p);
   chat.messages.push({ role: "user", content: text });
-  chat.pending = { provider: p.id, model };
-  busy = true; $("#chatSend").disabled = true;
+  chat.pending = { provider: p.id, model, start: Date.now() };
   saveChats(); renderChatList(); renderChat();
 
-  const history = chat.messages.filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
-  const res = await askServer(p.id, model, history);
-  chat.messages.push({ role: "assistant", provider: p.id, model, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms });
+  const { res, name } = await askInChat(chat, p, model);
   delete chat.pending;
-  busy = false; $("#chatSend").disabled = false;
-  // move chat to top
-  chats = [chat, ...chats.filter((c) => c.id !== chat.id)];
+  chat.messages.push({ role: "assistant", provider: p.id, model, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
+  if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
+  chat.at = Date.now();
+  chats = [chat, ...chats.filter((c) => c !== chat)];
   saveChats(); renderChatList();
   if (activeChat === chat) renderChat();
 }
 
-const chatInput = $("#chatInput");
-chatInput.addEventListener("input", () => autoGrow(chatInput));
-chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#chatForm").requestSubmit(); } });
+// ---------- slash commands ----------
+
+const COMMANDS = [
+  { c: "/ai", a: "name", d: "Switch AI", arg: true },
+  { c: "/model", a: "name", d: "Pick a model for this AI", arg: true },
+  { c: "/folder", a: "path", d: "Set the folder this chat works in", arg: true },
+  { c: "/new", d: "Start a new chat" },
+  { c: "/compare", a: "prompt", d: "Send one prompt to every AI", arg: true },
+  { c: "/sessions", d: "Open a session you already have" },
+  { c: "/usage", d: "Usage and plan limits" },
+  { c: "/skills", a: "filter", d: "Skills and commands you can run", arg: true },
+  { c: "/help", d: "Show all commands" },
+];
+
+const input = $("#chatInput");
+const slashBox = $("#slash");
+let slashItems = [], slashIndex = 0;
+
+function skillsProvider() { return providers.find((p) => p.canListSkills && p.installed); }
+
+function loadSkills() {
+  const p = skillsProvider();
+  if (!p || skills.loaded) return Promise.resolve();
+  if (!skills.loading) {
+    skills.loading = api(`/api/skills?provider=${p.id}`).then((r) => {
+      skills.loading = null;
+      if (r.ok) Object.assign(skills, { list: r.skills || [], commands: r.commands || [], loaded: true, provider: p.id });
+      else toast(r.error || "Couldn't load skills");
+      renderSlash();
+    });
+  }
+  return skills.loading;
+}
+
+function skillOptions(filter, limit) {
+  const p = byId[skills.provider];
+  const f = filter.toLowerCase();
+  const names = [...new Set([...skills.list, ...skills.commands])].filter((s) => s.toLowerCase().includes(f));
+  return names.slice(0, limit).map((s) => ({
+    group: `${p.name} skills and commands`, c: "/" + s, d: skills.list.includes(s) ? "Skill" : "Command",
+    pick: () => { if (current !== p.id) { setCurrent(p.id); toast(`Switched to ${p.name}`); } input.value = `/${s} `; afterInput(); },
+  }));
+}
+
+function buildSlash(v) {
+  if (!v.startsWith("/") || v.includes("\n")) return [];
+  const sp = v.indexOf(" ");
+  const cmd = (sp < 0 ? v : v.slice(0, sp)).toLowerCase();
+  const arg = sp < 0 ? "" : v.slice(sp + 1);
+  const p = byId[current];
+  if (sp < 0) {
+    const local = COMMANDS.filter((c) => c.c.startsWith(cmd)).map((c) => ({
+      group: "Commands", c: c.c, a: c.a, d: c.d,
+      pick: () => { if (c.arg) { input.value = c.c + " "; afterInput(); if (c.c === "/skills") loadSkills(); } else { input.value = ""; afterInput(); runCommand(c.c, ""); } },
+    }));
+    if (cmd.length > 1 && skills.loaded) local.push(...skillOptions(cmd.slice(1), 8));
+    return local;
+  }
+  if (cmd === "/ai") {
+    return providers.filter((x) => (x.id + " " + x.name).toLowerCase().includes(arg.toLowerCase())).map((x) => ({
+      group: "Switch AI", c: x.name, d: x.goodFor || "", pick: () => { input.value = ""; afterInput(); setCurrent(x.id); toast(`Switched to ${x.name}`); },
+    }));
+  }
+  if (cmd === "/model" && p) {
+    const f = arg.trim().toLowerCase();
+    const items = p.models.filter((m) => (m.id + " " + m.label).toLowerCase().includes(f)).map((m) => ({
+      group: `${p.name} models`, c: m.label, a: m.id, d: m.id === modelOf(p) ? "In use" : "",
+      pick: () => { input.value = ""; afterInput(); setModel(p, m.id); toast(`${p.name}: ${m.label}`); },
+    }));
+    if (f && /^[\w.:\-\/]+$/.test(arg.trim()) && !p.models.some((m) => m.id === arg.trim())) {
+      items.push({ group: `${p.name} models`, c: `Use "${arg.trim()}"`, d: "Any model name the tool accepts", pick: () => { input.value = ""; afterInput(); setModel(p, arg.trim()); toast(`${p.name}: ${arg.trim()}`); } });
+    }
+    return items;
+  }
+  if (cmd === "/folder") {
+    const f = arg.trim();
+    const items = [{ group: "Folder", c: "Empty temp folder", d: activeChat.cwd ? "" : "In use", pick: () => { input.value = ""; afterInput(); setFolder(activeChat, ""); } }];
+    for (const r of recentFolders.filter((x) => x.toLowerCase().includes(f.toLowerCase()))) {
+      items.push({ group: "Recent folders", c: baseName(r), a: r, d: r === activeChat.cwd ? "In use" : "", pick: () => { input.value = ""; afterInput(); setFolder(activeChat, r); } });
+    }
+    if (f) items.unshift({ group: "Folder", c: `Use "${f}"`, d: "Press Enter", pick: async () => { const err = await setFolder(activeChat, f); if (err) toast(err); else { input.value = ""; afterInput(); } } });
+    return items;
+  }
+  if (cmd === "/skills") {
+    if (!skillsProvider()) return [{ group: "Skills", c: "No AI here can list skills", d: "", pick: () => {} }];
+    if (!skills.loaded) { loadSkills(); return [{ group: "Skills", c: "Loading skills", d: "First time takes a few seconds", pick: () => {} }]; }
+    const opts = skillOptions(arg.trim(), 60);
+    return opts.length ? opts : [{ group: "Skills", c: "No match", d: "", pick: () => {} }];
+  }
+  return [];
+}
+
+function renderSlash() {
+  slashItems = buildSlash(input.value);
+  if (!slashItems.length) { slashBox.hidden = true; return; }
+  slashIndex = Math.min(slashIndex, slashItems.length - 1);
+  slashBox.innerHTML = "";
+  let group = null;
+  slashItems.forEach((it, i) => {
+    if (it.group !== group) { group = it.group; slashBox.insertAdjacentHTML("beforeend", `<div class="grp">${esc(group)}</div>`); }
+    const o = document.createElement("div");
+    o.className = "opt" + (i === slashIndex ? " on" : "");
+    o.setAttribute("role", "option");
+    o.innerHTML = `<span class="c">${esc(it.c)}</span>${it.a ? `<span class="a">${esc(it.a)}</span>` : ""}<span class="d">${esc(it.d || "")}</span>`;
+    o.onmousedown = (e) => { e.preventDefault(); it.pick(); };
+    o.onmousemove = () => { if (slashIndex !== i) { slashIndex = i; $$(".opt", slashBox).forEach((x, j) => x.classList.toggle("on", j === i)); } };
+    slashBox.appendChild(o);
+  });
+  slashBox.hidden = false;
+  const on = $(".opt.on", slashBox); if (on) on.scrollIntoView({ block: "nearest" });
+}
+
+function afterInput() { autoGrow(input); slashIndex = 0; renderSlash(); input.focus(); }
+
+// Runs a local command. Returns false for anything else, which then goes to the AI as a normal message
+// (so a tool's own commands and skills, like /review in Claude, still work).
+function runCommand(cmd, arg) {
+  switch (cmd) {
+    case "/ai": {
+      const p = providers.find((x) => x.id === arg.toLowerCase() || x.name.toLowerCase() === arg.toLowerCase());
+      if (p) { setCurrent(p.id); toast(`Switched to ${p.name}`); } else { input.value = "/ai "; afterInput(); }
+      return true;
+    }
+    case "/model": {
+      const p = byId[current];
+      if (arg && p && /^[\w.:\-\/]+$/.test(arg)) { setModel(p, arg); toast(`${p.name}: ${modelLabel(p, arg)}`); }
+      else { input.value = "/model "; afterInput(); }
+      return true;
+    }
+    case "/folder": if (arg) setFolder(activeChat, arg).then((e) => e && toast(e)); else openFolderDialog(); return true;
+    case "/new": newChat(); return true;
+    case "/compare": showView("compare"); $("#cmpInput").value = arg; if (arg) $("#cmpForm").requestSubmit(); else $("#cmpInput").focus(); return true;
+    case "/sessions": $("#sessFolder").value = activeChat.cwd || ""; showView("sessions"); return true;
+    case "/usage": showView("usage"); return true;
+    case "/skills": input.value = "/skills " + arg; afterInput(); loadSkills(); return true;
+    case "/help": input.value = "/"; afterInput(); return true;
+  }
+  return false;
+}
+
+input.addEventListener("input", () => { autoGrow(input); slashIndex = 0; renderSlash(); });
+input.addEventListener("blur", () => setTimeout(() => (slashBox.hidden = true), 120));
+input.addEventListener("focus", renderSlash);
+input.addEventListener("keydown", (e) => {
+  const open = !slashBox.hidden && slashItems.length;
+  if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    slashIndex = (slashIndex + (e.key === "ArrowDown" ? 1 : -1) + slashItems.length) % slashItems.length;
+    renderSlash(); return;
+  }
+  if (open && e.key === "Escape") { e.preventDefault(); slashBox.hidden = true; return; }
+  if (open && e.key === "Tab") { e.preventDefault(); slashItems[slashIndex].pick(); return; }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    const v = input.value.trim();
+    const [cmd, ...rest] = v.split(/\s+/);
+    const known = COMMANDS.some((c) => c.c === cmd.toLowerCase());
+    // A typed command with its argument runs directly; otherwise Enter picks the highlighted option.
+    if (open && !(known && rest.length && !["/model", "/folder", "/ai", "/skills"].includes(cmd.toLowerCase()))) { slashItems[slashIndex].pick(); return; }
+    $("#chatForm").requestSubmit();
+  }
+});
+
 $("#chatForm").onsubmit = (e) => {
   e.preventDefault();
-  const t = chatInput.value; if (!t.trim() || busy) return;
-  chatInput.value = ""; autoGrow(chatInput); sendChat(t);
+  const v = input.value;
+  if (!v.trim() || activeChat.pending) return;
+  const m = /^(\/\w+)(?:\s+([\s\S]*))?$/.exec(v.trim());
+  if (m && COMMANDS.some((c) => c.c === m[1].toLowerCase())) {
+    input.value = ""; autoGrow(input); slashBox.hidden = true;
+    runCommand(m[1].toLowerCase(), (m[2] || "").trim());
+    return;
+  }
+  input.value = ""; autoGrow(input); slashBox.hidden = true;
+  sendChat(v);
 };
 
 // ---------- compare ----------
 
-let cmpOn = store.get("compareOn", {});
+const cmpOn = store.get("compareOn", {});
 
 function renderCompare() {
   const box = $("#cmpPick"); box.innerHTML = "";
   for (const p of providers) {
-    const on = cmpOn[p.id] !== false;
+    const on = cmpOn[p.id] !== false && p.installed;
     const card = document.createElement("label"); card.className = "cmp-card" + (on ? "" : " off");
-    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on;
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.disabled = !p.installed;
     cb.onchange = () => { cmpOn[p.id] = cb.checked; store.set("compareOn", cmpOn); renderCompare(); };
-    card.append(cb, logo(p));
-    card.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span>`);
-    const sel = document.createElement("select"); fillModelSelect(sel, p);
-    card.appendChild(sel);
-    if (!p.installed) card.title = `Not installed. ${p.login}`;
+    card.append(cb, logo(p), Object.assign(document.createElement("span"), { textContent: p.name }));
+    const sel = document.createElement("select"); sel.className = "select sm"; sel.setAttribute("aria-label", `${p.name} model`);
+    fillModelSelect(sel, p);
+    card.append(sel);
+    card.title = p.installed ? p.goodFor || "" : `Not installed. ${p.login}`;
     box.appendChild(card);
   }
 }
 
-function colEl(p, model) {
-  const col = document.createElement("div"); col.className = "col"; col.style.setProperty("--pc", p.color);
+function colEl(p, model, start) {
+  const col = document.createElement("div"); col.className = "col";
   const head = document.createElement("div"); head.className = "head";
-  head.appendChild(logo(p));
+  head.append(logo(p, "md"));
   head.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, model))}</span>`);
   const body = document.createElement("div"); body.className = "body";
-  body.innerHTML = `<div class="typing"><span></span><span></span><span></span></div>`;
+  body.innerHTML = `<span class="wait">Waiting for ${esc(p.name)}</span>`;
   const foot = document.createElement("div"); foot.className = "foot";
-  const time = document.createElement("span"); time.className = "grow";
-  foot.appendChild(time);
+  foot.innerHTML = liveLight(p, start);
   col.append(head, body, foot);
-  return { col, body, foot, time };
+  return { col, body, foot };
 }
 
 $("#cmpForm").onsubmit = async (e) => {
   e.preventDefault();
   const prompt = $("#cmpInput").value.trim();
-  const picked = providers.filter((p) => cmpOn[p.id] !== false);
+  const picked = providers.filter((p) => cmpOn[p.id] !== false && p.installed);
   if (!prompt || !picked.length) return;
   const btn = $("#cmpSend"); btn.disabled = true;
   const grid = $("#cmpGrid"); grid.innerHTML = "";
-  const started = Date.now();
-  const jobs = picked.map((p) => {
-    const model = modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
-    const ui = colEl(p, model); grid.appendChild(ui.col);
-    const tick = setInterval(() => (ui.time.textContent = Math.round((Date.now() - started) / 1000) + "s..."), 1000);
-    return askServer(p.id, model, [{ role: "user", content: prompt }]).then((res) => {
-      clearInterval(tick);
-      const text = res.ok ? res.text || "(empty answer)" : res.error;
-      ui.body.className = "body" + (res.ok ? " md" : " err");
-      if (res.ok) ui.body.innerHTML = md(text); else ui.body.textContent = text;
-      ui.time.textContent = res.ms ? (res.ms / 1000).toFixed(1) + "s" : "";
-      const cp = document.createElement("button"); cp.textContent = "Copy"; cp.onclick = () => copy(text, cp);
-      ui.foot.appendChild(cp);
-      if (res.ok) {
-        const cont = document.createElement("button"); cont.textContent = "Continue in chat";
-        cont.title = `Open a chat with ${p.name} that starts from this answer`;
-        cont.onclick = () => {
-          activeChat = { id: Date.now().toString(36), title: prompt.slice(0, 60), at: Date.now(), provider: p.id,
-            messages: [{ role: "user", content: prompt }, { role: "assistant", provider: p.id, model, content: text, ms: res.ms }] };
-          chats.unshift(activeChat); saveChats();
-          current = p.id; store.set("provider", current);
-          renderPickers(); renderModels(); renderChatList(); renderChat(); showView("chat");
-        };
-        ui.foot.appendChild(cont);
-      }
-    });
-  });
-  await Promise.all(jobs);
+  const start = Date.now();
+  const results = [];
+  tick();
+  await Promise.all(picked.map(async (p) => {
+    const model = modelOf(p);
+    const ui = colEl(p, model, start); grid.appendChild(ui.col);
+    const res = await post("/api/ask", { provider: p.id, model, messages: [{ role: "user", content: prompt }], kind: "compare" });
+    const text = res.ok ? res.text || "(empty answer)" : res.error;
+    ui.body.className = "body" + (res.ok ? " md" : " err");
+    if (res.ok) ui.body.innerHTML = md(text); else ui.body.textContent = text;
+    ui.foot.innerHTML = `<span class="light ${res.ok ? "done" : "fail"}" style="--pc:${esc(p.color)}"></span><span class="timer">${res.ms ? secs(res.ms) : ""}</span><span class="grow"></span>`;
+    const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy"; cp.onclick = () => copyText(text);
+    ui.foot.append(cp);
+    if (res.ok) {
+      results.push({ ui, ms: res.ms });
+      const cont = document.createElement("button"); cont.innerHTML = icon("continue") + "Continue in chat";
+      cont.title = `Open a chat with ${p.name} that starts from this answer`;
+      cont.onclick = () => {
+        const chat = { ...draft(), cwd: "", title: prompt.replace(/\s+/g, " ").slice(0, 60) };
+        chat.messages = [{ role: "user", content: prompt }, { role: "assistant", provider: p.id, model, content: text, ms: res.ms, tokens: res.usage || null }];
+        if (res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: 2, name: "" };
+        chats.unshift(chat); activeChat = chat; saveChats();
+        setCurrent(p.id); renderChatList(); showView("chat");
+      };
+      ui.foot.append(cont);
+    }
+  }));
+  if (results.length > 1) {
+    const fastest = results.reduce((a, b) => (b.ms < a.ms ? b : a));
+    $(".timer", fastest.ui.foot).insertAdjacentHTML("afterend", `<span class="tag">Fastest</span>`);
+  }
   btn.disabled = false;
 };
-$("#cmpInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#cmpForm").requestSubmit(); });
+$("#cmpInput").addEventListener("input", (e) => autoGrow(e.target));
+$("#cmpInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#cmpForm").requestSubmit(); } });
+
+// ---------- sessions ----------
+
+let sessProvider = store.get("sessProvider", null);
+
+function renderSessTabs() {
+  const box = $("#sessTabs"); box.innerHTML = "";
+  const list = providers.filter((p) => p.canListSessions);
+  if (!byId[sessProvider] || !byId[sessProvider].canListSessions) sessProvider = (list[0] || {}).id;
+  for (const p of list) {
+    const b = document.createElement("button"); b.type = "button";
+    b.className = p.id === sessProvider ? "on" : ""; b.setAttribute("role", "tab");
+    b.append(logo(p), Object.assign(document.createElement("span"), { textContent: p.name }));
+    b.onclick = () => { sessProvider = p.id; store.set("sessProvider", p.id); loadSessions(); };
+    box.appendChild(b);
+  }
+}
+
+let sessReq = 0;
+async function loadSessions() {
+  renderSessTabs();
+  const p = byId[sessProvider];
+  const list = $("#sessList"), note = $("#sessNote");
+  list.innerHTML = "";
+  if (!p) { note.textContent = "None of your AIs can list sessions"; return; }
+  note.textContent = `Looking for ${p.name} sessions`;
+  const folder = $("#sessFolder").value.trim();
+  const req = ++sessReq;
+  const r = await api(`/api/sessions?provider=${p.id}&cwd=${encodeURIComponent(folder)}`);
+  if (req !== sessReq) return;
+  if (!r.ok) { note.textContent = r.error; return; }
+  const where = r.scope === "folder" ? `in ${r.folder}` : "on this computer, from every folder";
+  note.textContent = r.sessions.length ? `${r.sessions.length} ${p.name} sessions ${where}` : `No ${p.name} sessions ${where}`;
+  const isTemp = /ai-orchestrator-workdir$/.test(r.folder || "");
+  for (const s of r.sessions) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div class="tt"><div>${esc(s.title)}</div><div class="mono">${esc(s.updated ? ago(s.updated) : "")} · ${esc(shortId(s.id))}</div></div>`;
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (p.resumeHint) {
+      const t = document.createElement("button"); t.className = "icon-btn"; t.innerHTML = icon("terminal");
+      t.title = "Copy the command to continue in a terminal"; t.setAttribute("aria-label", t.title);
+      t.onclick = () => copyText(resumeCommand(p, s.id, r.scope === "folder" && !isTemp ? r.folder : ""), "Terminal command copied");
+      acts.append(t);
+    }
+    if (p.canResume) {
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = "Continue here";
+      b.onclick = () => {
+        const chat = { ...draft(), title: s.title.slice(0, 60), cwd: isTemp ? "" : r.folder };
+        chat.sessions[p.id] = { id: s.id, seen: 0, name: s.title.slice(0, 60) };
+        chat.messages = [{ role: "note", content: `Continuing ${p.name} session "${s.title.slice(0, 60)}". Earlier messages stay in ${p.name}` }];
+        chats.unshift(chat); activeChat = chat; saveChats();
+        setCurrent(p.id); renderChatList(); showView("chat");
+      };
+      acts.append(b);
+    }
+    li.append(acts);
+    list.appendChild(li);
+  }
+}
+$("#sessFolderForm").onsubmit = (e) => { e.preventDefault(); loadSessions(); };
+
+// ---------- usage ----------
+
+const limitCache = {};
+
+async function loadUsage() {
+  const days = Number($("#usageDays").value);
+  const r = await api("/api/usage?days=" + days);
+  const rows = r.ok ? r.rows : [];
+  renderStats(rows); renderChart(rows, days); renderByAi(rows);
+  renderLimits(false);
+}
+$("#usageDays").onchange = loadUsage;
+
+function renderStats(rows) {
+  const ok = rows.filter((r) => r.ok);
+  const avg = ok.length ? ok.reduce((a, r) => a + (r.ms || 0), 0) / ok.length : 0;
+  const tin = rows.reduce((a, r) => a + (r.in || 0), 0), tout = rows.reduce((a, r) => a + (r.out || 0), 0);
+  const failed = rows.length - ok.length;
+  const cmp = ok.filter((r) => r.kind === "compare").length;
+  const stat = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  $("#usageStats").innerHTML =
+    stat("Answers", ok.length.toLocaleString("en-US"), cmp ? `${cmp} of them in Compare` : "All in Chat") +
+    stat("Average answer time", ok.length ? secs(avg) : "-", "From send to full answer") +
+    stat("Tokens", num(tin + tout), `${num(tin)} in · ${num(tout)} out`) +
+    stat("Failed", failed.toLocaleString("en-US"), `Out of ${rows.length.toLocaleString("en-US")} requests`);
+}
+
+function dayKey(t) { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
+
+function renderChart(rows, days) {
+  const box = $("#usageChart");
+  const ok = rows.filter((r) => r.ok);
+  const order = providers.map((p) => p.id);
+  const used = order.filter((id) => ok.some((r) => r.provider === id));
+  $("#chartLegend").innerHTML = used.map((id) => `<span><i style="--pc:${esc(byId[id].color)}"></i>${esc(byId[id].name)}</span>`).join("");
+  if (!ok.length) { box.innerHTML = `<div class="empty-state">No answers in this period yet. Ask something in Chat or Compare</div>`; return; }
+  const dates = [];
+  for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i); dates.push(d); }
+  const counts = dates.map((d) => { const k = dayKey(d); const c = {}; for (const r of ok) if (dayKey(r.t) === k) c[r.provider] = (c[r.provider] || 0) + 1; return c; });
+  const max = Math.max(1, ...counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)));
+  const step = max <= 4 ? 1 : Math.ceil(max / 4 / 5) * 5 || 1;
+  const top = Math.ceil(max / step) * step;
+  const W = 720, H = 280, L = 32, B = 28, T = 8, R = 8;
+  const cw = (W - L - R) / days, bw = Math.min(28, cw * 0.56);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Answers per day">`;
+  for (let v = 0; v <= top; v += step) svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const every = days > 14 ? 3 : days > 7 ? 2 : 1;
+  counts.forEach((c, i) => {
+    const x = L + cw * i + (cw - bw) / 2;
+    let acc = 0;
+    for (const id of used) {
+      const n = c[id] || 0; if (!n) continue;
+      svg += `<rect x="${x}" y="${y(acc + n)}" width="${bw}" height="${y(acc) - y(acc + n) - 1}" rx="2" fill="${esc(byId[id].color)}"><title>${esc(byId[id].name)}: ${n}</title></rect>`;
+      acc += n;
+    }
+    const last = i === days - 1;
+    if (last || (days - 1 - i) % every === 0) {
+      svg += `<text class="axis${last ? " today" : ""}" x="${L + cw * i + cw / 2}" y="${H - 8}" text-anchor="middle">${last ? "Today" : dates[i].getDate()}</text>`;
+    }
+  });
+  box.innerHTML = svg + "</svg>";
+}
+
+function renderByAi(rows) {
+  const ul = $("#usageByAi"); ul.innerHTML = "";
+  const stats = providers.map((p) => {
+    const mine = rows.filter((r) => r.provider === p.id), ok = mine.filter((r) => r.ok);
+    return { p, n: ok.length, fail: mine.length - ok.length, avg: ok.length ? ok.reduce((a, r) => a + r.ms, 0) / ok.length : 0, tok: mine.reduce((a, r) => a + (r.in || 0) + (r.out || 0), 0) };
+  }).sort((a, b) => b.n - a.n);
+  const total = stats.reduce((a, s) => a + s.n, 0) || 1;
+  for (const s of stats) {
+    const li = document.createElement("li");
+    const r1 = document.createElement("div"); r1.className = "r1";
+    r1.append(logo(s.p));
+    r1.insertAdjacentHTML("beforeend", `<span class="n">${esc(s.p.name)}</span><span class="mono">${s.n}</span>`);
+    li.append(r1);
+    li.insertAdjacentHTML("beforeend", `<div class="barwrap"><i style="width:${(s.n / total) * 100}%;--pc:${esc(s.p.color)}"></i></div>
+      <div class="r3">${s.n ? `${secs(s.avg)} average · ${num(s.tok)} tokens` : "No answers yet"}${s.fail ? ` · ${s.fail} failed` : ""}</div>`);
+    ul.appendChild(li);
+  }
+}
+
+async function renderLimits(fresh) {
+  const box = $("#limits"); box.innerHTML = "";
+  for (const p of providers) {
+    const card = document.createElement("div"); card.className = "card limit";
+    const head = document.createElement("div"); head.className = "card-head";
+    head.append(logo(p, "md"), Object.assign(document.createElement("span"), { textContent: p.name }));
+    const body = document.createElement("div");
+    card.append(head, body);
+    box.appendChild(card);
+    if (!p.canShowLimits) { body.innerHTML = `<div class="none">${esc(p.name)}'s tool has no usage command. Check your plan on the ${esc(p.company || p.name)} website</div>`; continue; }
+    const rf = document.createElement("button"); rf.className = "icon-btn"; rf.innerHTML = icon("refresh");
+    rf.title = "Check again"; rf.setAttribute("aria-label", "Check again");
+    rf.onclick = () => showLimit(p, body, true);
+    head.append(rf);
+    showLimit(p, body, fresh);
+  }
+}
+
+async function showLimit(p, body, fresh) {
+  const c = limitCache[p.id];
+  let r = c && !fresh && Date.now() - c.at < 5 * 60 * 1000 ? c : null;
+  if (!r) {
+    body.innerHTML = `<div class="running" style="padding:0">${liveLight(p, Date.now())}<span class="muted">Asking ${esc(p.name)}</span></div>`;
+    tick();
+    r = await api("/api/limits?provider=" + p.id);
+    if (r.ok) limitCache[p.id] = { ...r, at: Date.now() };
+  }
+  if (!r.ok) { body.innerHTML = `<div class="err-text">${esc(r.error || "Couldn't check")}</div>`; return; }
+  if (r.rows && r.rows.length) {
+    body.innerHTML = r.rows.map((m) => `<div class="meter${m.percent < 20 ? " low" : ""}">
+      <div class="r1"><span>${esc(m.label)}</span><span class="mono">${m.percent}%</span></div>
+      <div class="track"><i style="width:${Math.max(0, Math.min(100, m.percent))}%"></i></div>
+      <div class="r3">${esc(until(m.resets) || "No reset time given")}</div></div>`).join("");
+  } else {
+    body.innerHTML = `<pre>${esc(r.text || "No usage information")}</pre>`;
+  }
+}
 
 // ---------- start ----------
 
 (async function init() {
-  try {
-    providers = await (await fetch("/api/providers")).json();
-  } catch {
-    $("#messages").innerHTML = `<div class="empty"><h2>Can't reach the app server</h2><div>Start it with start.bat or "node server.js".</div></div>`;
+  const list = await api("/api/providers");
+  if (!Array.isArray(list)) {
+    $("#messages").innerHTML = `<div class="start"><h1>Can't reach the app server</h1><p>Start it with start.ps1, start.bat or "node server.js"</p></div>`;
+    $("#view-chat").classList.add("on");
     return;
   }
+  providers = list;
   for (const p of providers) {
     const saved = store.get("modelList:" + p.id, null);
     if (saved && p.canListModels) p.models = saved;
     byId[p.id] = p;
   }
+  chats = chats.filter((c) => c && Array.isArray(c.messages)).map((c) => ({ sessions: {}, cwd: "", ...c }));
   if (!byId[current]) current = (providers.find((p) => p.installed) || providers[0] || {}).id;
+  activeChat = draft();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
   showView(store.get("view", "chat"));
-  chatInput.focus();
 })();
