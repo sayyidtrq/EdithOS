@@ -86,11 +86,21 @@ I'll add more requirements later.
     (`-p -` is taken literally), so long chats are trimmed to fit the command line limit.
   - When `agy` is signed out it waits 60 seconds for a browser sign-in, then fails with a JSON error.
 
+## Version 3 (done, Dec 2026)
+
+- Repo: github.com/sayyidtrq/ai-orchestrator. Work on a branch, open a PR, merge it. No AI attribution lines in commits or PRs.
+- Real sessions per chat and per AI (resume, only unseen messages sent), lost-session fallback.
+- Per-chat folder, Sessions page (list and continue existing sessions), Usage page (local log in
+  `data/usage.jsonl` plus plan limits from `claude -p /usage` and `agy usage`), slash commands, `/skills`.
+- Redesign with the unslop skill: graphite neutrals, one green accent, provider colors only in logos and
+  status lights, live mono timer on running answers, line icons, 4px spacing grid.
+- `start.ps1` launcher (`-Install` adds an `aio` command). Server about 40 MB, UI about 74 KB, no packages.
+
 ## Ideas for next steps (ask me before starting big ones)
 
-1. Live typing (stream answers): `claude --output-format stream-json`, `agy --output-format stream-json`, `codex exec --json`.
-2. Real chat sessions instead of re-sending the transcript: `claude --resume`, `codex exec resume`, agy `conversation_id`.
+1. Gemini personal agent with Google apps and shared memory: see
+   `local_multi_agent_orchestrator_mcp_connector_guide.md` (MCP servers for memory and Google Workspace, wired into agy).
+2. Live typing (stream answers): `claude --output-format stream-json` already used; read it line by line.
 3. Send a prompt "to the right AI" by task type (plan → Claude, code → ChatGPT, Google stuff → Gemini).
 4. A Stop button that cancels a running answer.
 5. Export a chat or comparison to Markdown.
-6. Optional: a `git init` and a private GitHub repo (ask me first).
