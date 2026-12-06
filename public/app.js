@@ -43,6 +43,8 @@ const ICONS = {
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   ask: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+  clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
   team: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
@@ -563,6 +565,16 @@ function messageEl(m) {
   if (m.role === "user") {
     el.className = "msg user";
     el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
+    if (m.files && m.files.length) {
+      const row = document.createElement("div"); row.className = "files";
+      for (const f of m.files) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "file-chip"; b.title = f.path;
+        b.innerHTML = icon("file") + `<span>${esc(f.name)}</span>`;
+        b.onclick = () => openLocalFile(f.path);
+        row.append(b);
+      }
+      el.append(row);
+    }
     return el;
   }
   const p = byId[m.provider] || { name: m.provider, color: "#888" };
@@ -598,6 +610,7 @@ function runningEl(pending) {
   show.onclick = () => { pending.hidden = false; store.set("liveHidden", false); renderLive(); };
   row.append(show);
   el.append(row);
+  el.insertAdjacentHTML("beforeend", `<div class="body md live-answer"></div>`);
   tick();
   return el;
 }
@@ -666,7 +679,9 @@ function drawLive() {
   const pend = activeChat && activeChat.pending;
   const last = pend && pend.steps.length ? pend.steps[pend.steps.length - 1] : null;
   const lastEl = $("#messages .last-step");
-  if (lastEl) lastEl.textContent = last ? clipText(stepText(last).replace(/\s+/g, " "), 80) : "Starting";
+  if (lastEl) lastEl.textContent = last ? (last.kind === "text" ? "Writing" : clipText(stepText(last).replace(/\s+/g, " "), 80)) : "Starting";
+  const liveAnswer = $("#messages .live-answer");
+  if (liveAnswer) { const t = pend && liveText(pend); liveAnswer.innerHTML = t ? md(t) : ""; if (t) { const box = $("#messages"); if (box.scrollTop + box.clientHeight >= box.scrollHeight - 80) box.scrollTop = box.scrollHeight; } }
   if (!pend) { panel.hidden = true; panel.dataset.for = ""; $("#liveTimer").innerHTML = ""; return; }
   if (pend.hidden) { panel.hidden = true; return; }
   const p = byId[pend.provider];
@@ -692,6 +707,8 @@ function drawLive() {
   panel.hidden = false;
   if (stick) list.scrollTop = list.scrollHeight;
 }
+// The answer so far: the latest text the AI wrote (after its last tool call).
+const liveText = (live) => { const st = live.steps[live.steps.length - 1]; return st && st.kind === "text" ? st.text : ""; };
 const clipText = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 $("#liveHide").onclick = () => { if (activeChat.pending) activeChat.pending.hidden = true; store.set("liveHidden", true); renderLive(); };
@@ -701,10 +718,12 @@ $("#liveCopy").onclick = () => { const s = activeChat.pending && activeChat.pend
 // Messages an AI should get: for a resumed session only what it hasn't seen, otherwise the whole chat.
 function wire(p, list) {
   return list.filter((m) => (m.role === "user" || m.role === "assistant") && !m.error).map((m) => ({
-    role: m.role, content: m.content,
+    role: m.role, content: withFiles(m),
     name: m.role === "assistant" && m.provider !== p.id ? (byId[m.provider] || {}).name || m.provider : "",
   }));
 }
+
+const withFiles = (m) => (m.files && m.files.length ? `${m.content}\n\nAttached files (read them from disk):\n${m.files.map((f) => "- " + f.path).join("\n")}` : m.content);
 
 async function askInChat(chat, p, model, effort) {
   const pend = chat.pending;
@@ -733,7 +752,8 @@ async function sendChat(text) {
     if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
   }
   const model = modelOf(p), effort = effortOf(p);
-  chat.messages.push({ role: "user", content: text });
+  const files = attached.splice(0); renderAttached();
+  chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
@@ -752,6 +772,7 @@ async function sendChat(text) {
   if (activeChat !== chat && !res.stopped) { chat.unread = true; toast(`${p.name} answered in "${clipText(chat.title || "Untitled", 40)}"`); }
   saveChats(); renderChatList();
   if (activeChat === chat) renderChat();
+  if (res.ok) checkLimit(p);
 }
 
 // ---------- slash commands ----------
@@ -938,8 +959,11 @@ input.addEventListener("keydown", (e) => {
 
 $("#chatForm").onsubmit = (e) => {
   e.preventDefault();
-  const v = input.value;
-  if (!v.trim() || activeChat.pending) return;
+  let v = input.value;
+  if (activeChat.pending) return;
+  if (uploading) { toast("Wait for the files to finish uploading"); return; }
+  if (!v.trim() && attached.length) v = "Look at the attached files.";
+  if (!v.trim()) return;
   const m = /^(\/\w+)(?:\s+([\s\S]*))?$/.exec(v.trim());
   if (m && COMMANDS.some((c) => c.c === m[1].toLowerCase())) {
     input.value = ""; autoGrow(input); slashBox.hidden = true;
@@ -1080,6 +1104,9 @@ function drawSlot(slot) {
   const p = byId[slot.provider];
   if (!slot.start) { ui.body.innerHTML = `<span class="wait">${esc(slot.waitText)}</span>`; ui.foot.innerHTML = ""; return; }
   if (!ui.foot.querySelector(".timer[data-start]")) { ui.foot.innerHTML = liveLight(p, slot.start); tick(); }
+  const text = liveText(slot.live);
+  if (text) { ui.body.className = "body md"; ui.body.innerHTML = md(text); return; }
+  ui.body.className = "body";
   const ol = document.createElement("ol"); ol.className = "steps";
   const steps = slot.live.steps;
   if (!steps.length) ol.innerHTML = `<li class="step"><span class="mark active"></span><span class="t">Starting ${esc(p.command || p.name)}</span></li>`;
@@ -1230,6 +1257,7 @@ async function sendTeam(prompt) {
   if ((teamChat !== c || !$("#view-team").classList.contains("on")) && !stopped) { c.unread = true; toast(`The team answered in "${clipText(c.title || "Untitled", 40)}"`); }
   saveChats(); renderChatList();
   if (c === teamChat) renderTeam();
+  for (const p of list) checkLimit(p);
 }
 
 $("#cmpForm").onsubmit = (e) => {
@@ -1524,7 +1552,7 @@ async function showLimit(p, body, fresh) {
     body.innerHTML = `<div class="running" style="padding:0">${liveLight(p, Date.now())}<span class="muted">Asking ${esc(p.name)}</span></div>`;
     tick();
     r = await api("/api/limits?provider=" + p.id);
-    if (r.ok) limitCache[p.id] = { ...r, at: Date.now() };
+    if (r.ok) { limitCache[p.id] = { ...r, at: Date.now() }; renderLimitWarn(); }
   }
   if (!r.ok) { body.innerHTML = `<div class="err-text">${esc(r.error || "Couldn't check")}</div>`; return; }
   if (r.rows && r.rows.length) {
@@ -2076,6 +2104,70 @@ function toastAction(msg, label, action, ms = 6000) {
   t.append(b); t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
+
+
+// ---------- attachments ----------
+// Files go into the chat's folder (under .ai-attachments) and the message tells the AI where they are.
+let attached = []; // [{name, path, size}] for the next message
+let uploading = 0;
+function renderAttached() {
+  const box = $("#attachList"); box.innerHTML = "";
+  box.hidden = !attached.length && !uploading;
+  attached.forEach((f, i) => {
+    const chip = document.createElement("span"); chip.className = "file-chip"; chip.title = f.path;
+    chip.innerHTML = icon("file") + `<span>${esc(f.name)}</span><span class="mono muted">${size(f.size)}</span>`;
+    const x = document.createElement("button"); x.type = "button"; x.title = "Remove from this message (the file stays in the folder)"; x.innerHTML = icon("x");
+    x.onclick = () => { attached.splice(i, 1); renderAttached(); };
+    chip.append(x); box.append(chip);
+  });
+  if (uploading) box.insertAdjacentHTML("beforeend", `<span class="file-chip muted">Uploading ${uploading}</span>`);
+}
+async function attachFiles(files) {
+  const chat = activeChat;
+  for (const f of files) {
+    if (f.size > 20 * 1024 * 1024) { toast(`${f.name} is over 20 MB`); continue; }
+    uploading++; renderAttached();
+    let r;
+    try {
+      r = await (await fetch(`/api/attach?${qs({ cwd: chat.cwd || "", name: f.name || "pasted.png" })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f })).json();
+    } catch { r = { ok: false, error: "Can't reach the app server" }; }
+    uploading--;
+    if (r.ok) attached.push({ name: r.rel.split("/").pop(), path: r.path, size: r.size }); else toast(r.error || "Couldn't attach the file");
+    renderAttached();
+  }
+  input.focus();
+}
+const filePick = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
+document.body.append(filePick);
+filePick.onchange = () => { attachFiles([...filePick.files]); filePick.value = ""; };
+$("#attachBtn").onclick = () => filePick.click();
+input.addEventListener("paste", (e) => { const fs_ = [...(e.clipboardData || {}).files || []]; if (fs_.length) { e.preventDefault(); attachFiles(fs_); } });
+const composerBox = $("#chatForm .box");
+composerBox.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); composerBox.classList.add("drop"); } });
+composerBox.addEventListener("dragleave", () => composerBox.classList.remove("drop"));
+composerBox.addEventListener("drop", (e) => { composerBox.classList.remove("drop"); if (e.dataTransfer.files.length) { e.preventDefault(); attachFiles([...e.dataTransfer.files]); } });
+
+// ---------- plan limit warning ----------
+// After an answer, each tool is asked how much of its plan is left (at most every 10 minutes).
+// Under 20% on any limit, a warning shows in the chat bar.
+const limitChecked = {};
+async function checkLimit(p) {
+  if (!p || !p.canShowLimits || Date.now() - (limitChecked[p.id] || 0) < 10 * 60 * 1000) return;
+  limitChecked[p.id] = Date.now();
+  const r = await api("/api/limits?provider=" + p.id);
+  if (r.ok) { limitCache[p.id] = { ...r, at: Date.now() }; renderLimitWarn(); }
+}
+function renderLimitWarn() {
+  const low = providers.flatMap((p) => ((limitCache[p.id] || {}).rows || []).filter((m) => m.percent < 20).map((m) => ({ p, m })));
+  const b = $("#limitWarn");
+  b.hidden = !low.length;
+  if (!low.length) return;
+  low.sort((a, x) => a.m.percent - x.m.percent);
+  const { p, m } = low[0];
+  b.innerHTML = icon("alert") + `<span>${esc(p.name)}: ${Math.max(0, m.percent)}% left</span>`;
+  b.title = low.map(({ p, m }) => `${p.name} · ${m.label}: ${Math.max(0, m.percent)}% left${m.resets ? ` (resets ${m.resets})` : ""}`).join("\n") + "\n\nOpen Usage for details";
+}
+$("#limitWarn").onclick = () => showView("usage");
 
 // ---------- start ----------
 

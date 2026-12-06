@@ -492,3 +492,19 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .foot-btn .ico { width: 14px; height: 14px; }
 .toast { display: flex; align-items: center; gap: 12px; }
 .toast-btn { color: var(--bg); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+/* attachments, live answer, limit warning */
+.attach-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.file-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 280px; padding: 0 4px 0 8px; border-radius: 8px; background: var(--raised); color: var(--ink-2); font-size: 12px; }
+.file-chip > span:not(.mono) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-chip .ico { width: 14px; height: 14px; color: var(--ink-3); }
+.file-chip button { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--ink-3); }
+.file-chip button:hover { background: var(--line); color: var(--ink); }
+button.file-chip { padding-right: 8px; transition: color .15s var(--ease); }
+button.file-chip:hover { color: var(--ink); }
+.msg.user { flex-wrap: wrap; }
+.msg.user .files { flex-basis: 100%; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.box.drop { border-color: var(--accent); border-style: dashed; }
+.live-answer:not(:empty) { margin-top: 8px; }
+.warn-chip, .warn-chip .ico { color: var(--err); }
+.warn-chip { border-color: color-mix(in srgb, var(--err) 30%, transparent); }

@@ -164,15 +164,24 @@ function brief(input) {
 }
 
 // Each returns a step {key?, kind, text, state?} or null. kind: start, think, tool, result, text, warn.
+// st is a per-run object a reader may keep notes in. Text steps carry the whole text so far (live typing):
+// a step with "delta" adds to the step with the same key, a step with "text" replaces it.
 const EVENT_READERS = {
-  "claude-stream": (j) => {
+  "claude-stream": (j, st) => {
+    // With --include-partial-messages Claude also sends the answer as it is written.
+    if (j.type === "stream_event" && j.event) {
+      const e = j.event;
+      if (e.type === "message_start" && e.message) st.msg = e.message.id;
+      if (e.type === "content_block_delta" && e.delta && e.delta.type === "text_delta" && e.delta.text) return { key: `t:${st.msg}:${e.index}`, kind: "text", delta: e.delta.text };
+      return null;
+    }
     if (j.type === "system" && j.subtype === "init") return { kind: "start", text: `Session started${j.model ? ` (${j.model})` : ""}`, session: j.session_id || "" };
     if (j.type === "assistant" && j.message && Array.isArray(j.message.content)) {
       const steps = [];
-      for (const c of j.message.content) {
+      for (const [i, c] of j.message.content.entries()) {
         if (c.type === "tool_use") steps.push({ key: c.id, kind: "tool", text: `${c.name} ${brief(c.input)}`.trim(), state: "active" });
         else if (c.type === "thinking") steps.push({ kind: "think", text: c.thinking ? clip(c.thinking, 200) : "Thinking" });
-        else if (c.type === "text" && c.text.trim()) steps.push({ kind: "text", text: clip(c.text, 300) });
+        else if (c.type === "text" && c.text.trim()) steps.push({ key: `t:${j.message.id}:${i}`, kind: "text", text: c.text });
       }
       return steps;
     }
@@ -193,7 +202,7 @@ const EVENT_READERS = {
       case "mcp_tool_call": return { key: it.id, kind: "tool", text: `${it.server || "tool"}.${it.tool || ""} ${brief(it.arguments)}`, state: live };
       case "web_search": return { key: it.id, kind: "tool", text: `Search ${clip(it.query)}`, state: live };
       case "reasoning": return it.text ? { kind: "think", text: clip(it.text, 200) } : null;
-      case "agent_message": return it.text ? { kind: "text", text: clip(it.text, 300) } : null;
+      case "agent_message": return it.text ? { key: it.id, kind: "text", text: it.text } : null;
       case "error": return { kind: "warn", text: clip(it.message, 200) };
       default: return null;
     }
@@ -329,9 +338,11 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   const accessArgs = (p.access && (p.access[access] || p.access.standard)) || [];
   const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : []), ...accessArgs];
   const reader = onStep && EVENT_READERS[p.events];
+  const st = {};
   const onLine = reader ? (line) => {
     if (!line.startsWith("{")) return;
-    const step = reader(JSON.parse(line));
+    let j; try { j = JSON.parse(line); } catch { return; }
+    const step = reader(j, st);
     for (const s of [].concat(step || [])) onStep(s);
   } : undefined;
   const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd, onLine, signal });
@@ -762,6 +773,30 @@ function readBody(req) {
 
 const SAFE_ID = /^[\w.:\-\/]*$/;
 
+// ---------- attachments ----------
+// Files you attach go into the chat's folder, under .ai-attachments, so every AI can read them there.
+const MAX_ATTACH = 20 * 1024 * 1024;
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on("data", (c) => { n += c.length; if (n > max) { reject(httpErr(413, "That file is over 20 MB.")); req.destroy(); } else parts.push(c); });
+    req.on("end", () => resolve(Buffer.concat(parts)));
+    req.on("error", reject);
+  });
+}
+async function saveAttachment(req, cwd, name) {
+  const dir = path.join(resolveFolder(cwd), ".ai-attachments");
+  const clean = String(name || "file").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/^[.\s]+/, "").trim().slice(0, 100) || "file";
+  const data = await readRaw(req, MAX_ATTACH);
+  if (!data.length) throw httpErr(400, "The file is empty.");
+  fs.mkdirSync(dir, { recursive: true });
+  const ext = path.extname(clean), stem = clean.slice(0, clean.length - ext.length);
+  let file = path.join(dir, clean);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${stem} (${i})${ext}`);
+  fs.writeFileSync(file, data, { flag: "wx" });
+  return { ok: true, path: file, rel: ".ai-attachments/" + path.basename(file), size: data.length };
+}
+
 const server = http.createServer(async (req, res) => {
   // Refuse requests from other websites open in your browser.
   const origin = req.headers.origin;
@@ -819,6 +854,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/usage") {
       const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
       return send(res, 200, { ok: true, days, rows: readUsage(days) });
+    }
+    if (req.method === "POST" && url.pathname === "/api/attach") {
+      if (!/^application\/octet-stream/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send the file as application/octet-stream." });
+      try { return send(res, 200, await saveAttachment(req, q("cwd"), q("name"))); }
+      catch (e) { return send(res, e.status || 200, { ok: false, error: e.message }); }
     }
     if (url.pathname.startsWith("/api/chats")) {
       if (!chatDb()) return send(res, 200, { ok: false, stored: "browser" });

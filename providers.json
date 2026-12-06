@@ -13,13 +13,15 @@
         "-p",
         "--output-format",
         "stream-json",
-        "--verbose"
+        "--verbose",
+        "--include-partial-messages"
       ],
       "resumeArgs": [
         "-p",
         "--output-format",
         "stream-json",
         "--verbose",
+        "--include-partial-messages",
         "--resume",
         "{session}"
       ],
