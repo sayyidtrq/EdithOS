@@ -16,6 +16,7 @@
   <nav class="nav">
     <button class="nav-row" data-view="chat" data-icon="chat">Chat</button>
     <button class="nav-row" data-view="compare" data-icon="compare">Compare</button>
+    <button class="nav-row" data-view="projects" data-icon="folder">Projects</button>
     <button class="nav-row" data-view="sessions" data-icon="sessions">Sessions</button>
     <button class="nav-row" data-view="usage" data-icon="usage">Usage</button>
   </nav>
@@ -84,6 +85,46 @@
     <div id="cmpGrid" class="cmp-grid"></div>
   </section>
 
+  <!-- PROJECTS -->
+  <section id="view-projects" class="view">
+    <div class="proj">
+      <div class="proj-side">
+        <div class="proj-head">
+          <select id="projSel" class="select" aria-label="Project"></select>
+          <button id="projAdd" class="icon-btn" data-icon="plus" title="Add a folder as a project" aria-label="Add a project"></button>
+        </div>
+        <div class="proj-tools">
+          <button id="fsNewFile" class="icon-btn" data-icon="filePlus" title="New file" aria-label="New file"></button>
+          <button id="fsNewDir" class="icon-btn" data-icon="folderPlus" title="New folder" aria-label="New folder"></button>
+          <button id="fsRename" class="icon-btn" data-icon="pencil" title="Rename" aria-label="Rename"></button>
+          <button id="fsRefresh" class="icon-btn" data-icon="refresh" title="Refresh" aria-label="Refresh"></button>
+          <span class="grow"></span>
+          <button id="fsReveal" class="icon-btn" data-icon="external" title="Open the folder in File Explorer" aria-label="Open in File Explorer"></button>
+          <button id="fsCode" class="icon-btn" data-icon="code" title="Open in VS Code" aria-label="Open in VS Code"></button>
+        </div>
+        <ul id="tree" class="tree" role="tree" aria-label="Files"></ul>
+        <div class="proj-foot">
+          <button id="projChat" class="btn" data-icon="chat">New chat here</button>
+          <span class="grow"></span>
+          <button id="projRemove" class="btn ghost" title="Take it off this list. The folder and its files stay">Remove</button>
+        </div>
+      </div>
+      <div class="proj-main">
+        <header class="file-bar">
+          <span id="filePath" class="file-path mono"></span>
+          <span id="fileDirty" class="dirty" hidden title="Not saved"></span>
+          <span class="grow"></span>
+          <span id="fileMeta" class="muted mono"></span>
+          <button id="fileOpen" class="btn ghost" hidden>Open</button>
+          <button id="fileReveal" class="btn ghost" hidden>Show in folder</button>
+          <button id="fileSave" class="btn primary" hidden>Save</button>
+        </header>
+        <div id="fileNotice" class="file-notice" hidden></div>
+        <div id="fileBody" class="file-body"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- SESSIONS -->
   <section id="view-sessions" class="view scroll">
     <header class="page-head">
@@ -142,6 +183,20 @@
       <span class="grow"></span>
       <button type="button" id="folderCancel" class="btn ghost">Cancel</button>
       <button type="submit" class="btn primary">Use folder</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="textDlg" class="dlg">
+  <form method="dialog" id="textForm">
+    <h2 id="textTitle"></h2>
+    <p id="textHelp" class="dlg-text"></p>
+    <input id="textInput" class="input" aria-labelledby="textTitle">
+    <div id="textErr" class="err-text"></div>
+    <div class="dlg-foot">
+      <span class="grow"></span>
+      <button type="button" id="textCancel" class="btn ghost">Cancel</button>
+      <button type="submit" id="textOk" class="btn primary">OK</button>
     </div>
   </form>
 </dialog>
