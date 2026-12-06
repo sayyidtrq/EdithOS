@@ -584,16 +584,7 @@ function messageEl(m) {
   if (m.role === "user") {
     el.className = "msg user";
     el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
-    if (m.files && m.files.length) {
-      const row = document.createElement("div"); row.className = "files";
-      for (const f of m.files) {
-        const b = document.createElement("button"); b.type = "button"; b.className = "file-chip"; b.title = f.path;
-        b.innerHTML = icon("file") + `<span>${esc(f.name)}</span>`;
-        b.onclick = () => openLocalFile(f.path);
-        row.append(b);
-      }
-      el.append(row);
-    }
+    if (m.files && m.files.length) el.append(filesRow(m.files));
     return el;
   }
   const p = byId[m.provider] || { name: m.provider, color: "#888" };
@@ -772,7 +763,7 @@ async function sendChat(text) {
     if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
   }
   const model = modelOf(p), effort = effortOf(p);
-  const files = attached.splice(0); renderAttached();
+  const files = chatAtt.take();
   chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
@@ -991,8 +982,8 @@ $("#chatForm").onsubmit = (e) => {
   e.preventDefault();
   let v = input.value;
   if (activeChat.pending) return;
-  if (uploading) { toast("Wait for the files to finish uploading"); return; }
-  if (!v.trim() && attached.length) v = "Look at the attached files.";
+  if (chatAtt.uploading) { toast("Wait for the files to finish uploading"); return; }
+  if (!v.trim() && chatAtt.files.length) v = "Look at the attached files.";
   if (!v.trim()) return;
   const m = /^(\/\w+)(?:\s+([\s\S]*))?$/.exec(v.trim());
   if (m && COMMANDS.some((c) => c.c === m[1].toLowerCase())) {
@@ -1183,6 +1174,7 @@ function renderTeam() {
     const mode = TEAM_MODES[r.user.mode] || TEAM_MODES.parallel;
     sec.innerHTML = `<div class="msg user"><div class="bubble"></div></div><div class="round-meta muted">${esc(mode.label)}${r.user.lead && mode.lead ? ` · ${esc(mode.lead.toLowerCase())} ${esc((byId[r.user.lead] || {}).name || r.user.lead)}` : ""}</div>`;
     $(".bubble", sec).textContent = r.user.content;
+    if (r.user.files && r.user.files.length) $(".msg.user", sec).append(filesRow(r.user.files));
     const grid = document.createElement("div"); grid.className = "cmp-grid";
     for (const m of r.answers) {
       const p = byId[m.provider] || { name: m.provider, color: "#888" };
@@ -1213,7 +1205,7 @@ function teamHistory(c) {
   const out = [];
   const users = new Map(c.messages.filter((m) => m.role === "user").map((m) => [m.round, m]));
   for (const m of c.messages) {
-    if (m.role === "user") { out.push({ role: "user", content: m.content }); continue; }
+    if (m.role === "user") { out.push({ role: "user", content: withFiles(m) }); continue; }
     if (m.role !== "assistant" || m.error) continue;
     const u = users.get(m.round) || {};
     const counts = u.mode === "review" ? m.stage === "merge" : u.mode === "relay" ? m.step + 1 === u.steps : true;
@@ -1252,13 +1244,14 @@ async function sendTeam(prompt) {
   const round = c.messages.filter((m) => m.role === "user").length + 1;
   const hist = teamHistory(c);
   if (!chats.includes(c)) { c.title = c.title || prompt.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(c); }
-  c.messages.push({ role: "user", content: prompt, round, mode, lead: mode === "parallel" ? undefined : lead.id, steps: mode === "relay" ? order.length : undefined });
+  const files = teamAtt.take();
+  c.messages.push({ role: "user", content: prompt, ...(files.length ? { files } : {}), round, mode, lead: mode === "parallel" ? undefined : lead.id, steps: mode === "relay" ? order.length : undefined });
   const slot = (p, stage, step, waitText) => ({ round, stage, step, provider: p.id, model: modelOf(p), effort: effortOf(p), start: 0, waitText, live: { steps: [], byKey: new Map(), session: "" } });
   const slots = order.map((p, i) => slot(p, mode === "relay" ? "relay" : "answer", i, i ? `Waits for ${order[i - 1].name}` : "Starting"));
   if (mode === "review") slots.push(slot(lead, "merge", 0, "Waits for the answers"));
   c.pending = { start: Date.now(), ctl: new AbortController(), slots };
   saveChats(); renderChatList(); renderTeam(); announceBusy(c, true); tick();
-  const ask = [...hist, { role: "user", content: prompt }];
+  const ask = [...hist, { role: "user", content: withFiles(c.messages.find((m) => m.role === "user" && m.round === round)) }];
 
   if (mode === "relay") {
     let prev = null;
@@ -1301,8 +1294,12 @@ async function sendTeam(prompt) {
 
 $("#cmpForm").onsubmit = (e) => {
   e.preventDefault();
-  const t = $("#cmpInput"), v = t.value;
-  if (!v.trim() || teamChat.pending) return;
+  const t = $("#cmpInput");
+  let v = t.value;
+  if (teamChat.pending) return;
+  if (teamAtt.uploading) { toast("Wait for the files to finish uploading"); return; }
+  if (!v.trim() && teamAtt.files.length) v = "Look at the attached files.";
+  if (!v.trim()) return;
   t.value = ""; autoGrow(t);
   sendTeam(v);
 };
@@ -1747,7 +1744,7 @@ function renderFile() {
   const p = current_();
   $("#filePath").textContent = f ? f.path : p ? p.path : "";
   $("#fileMeta").textContent = f ? size(f.size) : "";
-  $("#fileOpen").hidden = $("#fileReveal").hidden = !f;
+  $("#fileOpen").hidden = $("#fileReveal").hidden = $("#fileAttach").hidden = !f;
   $("#fileSave").hidden = !f || f.text == null;
   if (!f) {
     body.innerHTML = `<div class="file-empty"><p>Pick a file to read or edit it. Changes are saved to the file on disk.</p><p class="muted">AIs in a chat that works in this folder see the same files.</p></div>`;
@@ -2147,44 +2144,107 @@ function toastAction(msg, label, action, ms = 6000) {
 
 // ---------- attachments ----------
 // Files go into the chat's folder (under .ai-attachments) and the message tells the AI where they are.
-let attached = []; // [{name, path, size}] for the next message
-let uploading = 0;
-function renderAttached() {
-  const box = $("#attachList"); box.innerHTML = "";
-  box.hidden = !attached.length && !uploading;
-  attached.forEach((f, i) => {
-    const chip = document.createElement("span"); chip.className = "file-chip"; chip.title = f.path;
-    chip.innerHTML = icon("file") + `<span>${esc(f.name)}</span><span class="mono muted">${size(f.size)}</span>`;
-    const x = document.createElement("button"); x.type = "button"; x.title = "Remove from this message (the file stays in the folder)"; x.innerHTML = icon("x");
-    x.onclick = () => { attached.splice(i, 1); renderAttached(); };
-    chip.append(x); box.append(chip);
-  });
-  if (uploading) box.insertAdjacentHTML("beforeend", `<span class="file-chip muted">Uploading ${uploading}</span>`);
+// Paste (Ctrl+V a screenshot or files), drop anywhere on the page, the Attach button, or "Attach to chat" in
+// Projects (that one uses the file where it is, without a copy). Images show a preview.
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+const isImage = (name) => IMAGE_EXT.test(name || "");
+const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+const thumbUrl = (f) => f.preview || (/[\\/]\.ai-attachments[\\/]/.test(f.path) ? "/api/attach/raw?path=" + encodeURIComponent(f.path) : "");
+
+function viewImage(src, name) {
+  const d = $("#imgDlg");
+  $("#imgView").src = src; $("#imgView").alt = name || ""; $("#imgName").textContent = name || "";
+  d.showModal();
 }
-async function attachFiles(files) {
-  const chat = activeChat;
+$("#imgDlg").addEventListener("click", (e) => { if (e.target.id !== "imgName") $("#imgDlg").close(); });
+
+// The chips under a sent message.
+function filesRow(files) {
+  const row = document.createElement("div"); row.className = "files";
   for (const f of files) {
-    if (f.size > 20 * 1024 * 1024) { toast(`${f.name} is over 20 MB`); continue; }
-    uploading++; renderAttached();
-    let r;
-    try {
-      r = await (await fetch(`/api/attach?${qs({ cwd: chat.cwd || "", name: f.name || "pasted.png" })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f })).json();
-    } catch { r = { ok: false, error: "Can't reach the app server" }; }
-    uploading--;
-    if (r.ok) attached.push({ name: r.rel.split("/").pop(), path: r.path, size: r.size }); else toast(r.error || "Couldn't attach the file");
-    renderAttached();
+    const src = isImage(f.name) && thumbUrl(f);
+    const b = document.createElement("button"); b.type = "button"; b.title = f.path;
+    if (src) { b.className = "file-thumb"; b.innerHTML = `<img alt="" loading="lazy">`; $("img", b).src = src; b.onclick = () => viewImage(src, f.name); }
+    else { b.className = "file-chip"; b.innerHTML = icon("file") + `<span>${esc(f.name)}</span>`; b.onclick = () => openLocalFile(f.path); }
+    row.append(b);
   }
-  input.focus();
+  return row;
 }
-const filePick = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
-document.body.append(filePick);
-filePick.onchange = () => { attachFiles([...filePick.files]); filePick.value = ""; };
-$("#attachBtn").onclick = () => filePick.click();
-input.addEventListener("paste", (e) => { const fs_ = [...(e.clipboardData || {}).files || []]; if (fs_.length) { e.preventDefault(); attachFiles(fs_); } });
-const composerBox = $("#chatForm .box");
-composerBox.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); composerBox.classList.add("drop"); } });
-composerBox.addEventListener("dragleave", () => composerBox.classList.remove("drop"));
-composerBox.addEventListener("drop", (e) => { composerBox.classList.remove("drop"); if (e.dataTransfer.files.length) { e.preventDefault(); attachFiles([...e.dataTransfer.files]); } });
+
+function makeAttacher({ form, list, btn, textarea, view, cwd }) {
+  const st = { files: [], uploading: 0 };
+  const render = () => {
+    list.innerHTML = "";
+    list.hidden = !st.files.length && !st.uploading;
+    st.files.forEach((f, i) => {
+      const chip = document.createElement("span"); chip.title = f.path;
+      const src = isImage(f.name) && thumbUrl(f);
+      if (src) { chip.className = "file-thumb"; chip.innerHTML = `<img alt="">`; $("img", chip).src = src; $("img", chip).onclick = () => viewImage(src, f.name); }
+      else { chip.className = "file-chip"; chip.innerHTML = icon("file") + `<span>${esc(f.name)}</span>${f.size != null ? `<span class="mono muted">${size(f.size)}</span>` : ""}`; }
+      const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.innerHTML = icon("x");
+      x.title = f.ref ? "Remove from this message" : "Remove from this message (the file stays in the folder)";
+      x.onclick = () => { if (f.preview) URL.revokeObjectURL(f.preview); st.files.splice(i, 1); render(); };
+      chip.append(x); list.append(chip);
+    });
+    if (st.uploading) list.insertAdjacentHTML("beforeend", `<span class="file-chip muted">Uploading ${st.uploading}</span>`);
+  };
+  st.render = render;
+  st.add = async (files) => {
+    for (let f of files) {
+      if (f.size > 20 * 1024 * 1024) { toast(`${f.name} is over 20 MB`); continue; }
+      // Screenshots from the clipboard arrive as "image.png": give them a name you can find again.
+      const name = !f.name || /^image\.\w+$/i.test(f.name) ? `screenshot-${stamp()}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}` : f.name;
+      st.uploading++; render();
+      let r;
+      try { r = await (await fetch(`/api/attach?${qs({ cwd: cwd() || "", name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f })).json(); }
+      catch { r = { ok: false, error: "Can't reach the app server" }; }
+      st.uploading--;
+      if (r.ok) st.files.push({ name: r.rel.split("/").pop(), path: r.path, size: r.size, ...(isImage(name) ? { preview: URL.createObjectURL(f) } : {}) });
+      else toast(r.error || "Couldn't attach the file");
+      render();
+    }
+    textarea.focus();
+  };
+  st.addRef = (f) => { if (!st.files.some((x) => x.path === f.path)) st.files.push({ ...f, ref: true }); render(); };
+  st.take = () => { const out = st.files.map(({ preview, ref, ...f }) => f); st.files = []; render(); return out; };
+
+  const pick = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
+  document.body.append(pick);
+  pick.onchange = () => { st.add([...pick.files]); pick.value = ""; };
+  btn.onclick = () => pick.click();
+  textarea.addEventListener("paste", (e) => {
+    const cd = e.clipboardData || {};
+    const files = [...(cd.files || [])];
+    if (files.length) { e.preventDefault(); st.add(files); return; }
+    // A very long paste can go in as a text file instead, so the message stays readable.
+    const text = cd.getData ? cd.getData("text/plain") : "";
+    if (text.length > 4000) {
+      setTimeout(() => toastAction(`Pasted ${text.length.toLocaleString()} characters`, "Attach as a file instead", () => {
+        const i = textarea.value.indexOf(text);
+        if (i >= 0) { textarea.value = textarea.value.slice(0, i) + textarea.value.slice(i + text.length); autoGrow(textarea); }
+        st.add([new File([text], `pasted-${stamp()}.txt`, { type: "text/plain" })]);
+      }, 8000), 0);
+    }
+  });
+  const box = $(".box", form);
+  view.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("drop"); } });
+  view.addEventListener("dragleave", (e) => { if (!view.contains(e.relatedTarget)) box.classList.remove("drop"); });
+  view.addEventListener("drop", (e) => { box.classList.remove("drop"); if (e.dataTransfer.files.length) { e.preventDefault(); st.add([...e.dataTransfer.files]); } });
+  return st;
+}
+const chatAtt = makeAttacher({ form: $("#chatForm"), list: $("#attachList"), btn: $("#attachBtn"), textarea: input, view: $("#view-chat"), cwd: () => activeChat.cwd });
+const teamAtt = makeAttacher({ form: $("#cmpForm"), list: $("#teamAttachList"), btn: $("#teamAttachBtn"), textarea: $("#cmpInput"), view: $("#view-team"), cwd: () => teamChat.cwd });
+
+// Projects: send the open file to the chat, as it is on disk.
+$("#fileAttach").onclick = () => {
+  const root = current_(), f = proj.file;
+  if (!root || !f) return;
+  const sep = root.path.includes("\\") ? "\\" : "/";
+  const abs = f.abs || root.path.replace(/[\\/]+$/, "") + sep + f.path.split("/").join(sep);
+  chatAtt.addRef({ name: f.path.split("/").pop(), path: abs, size: f.size });
+  showView("chat");
+  toast(`${f.path.split("/").pop()} is attached to the next message`);
+};
 
 // ---------- plan limit warning ----------
 // After an answer, each tool is asked how much of its plan is left (at most every 10 minutes).
