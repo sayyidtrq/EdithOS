@@ -45,6 +45,7 @@ const ICONS = {
   ask: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
   clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/>',
   team: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
@@ -189,6 +190,7 @@ function showView(v) {
   if (v === "sessions") loadSessions();
   if (v === "projects") projectView();
   if (v === "team") { renderTeam(); $("#cmpInput").focus(); }
+  if (v === "memory") loadMemory();
   syncLoop(v === "projects");
   if (v === "chat") $("#chatInput").focus();
 }
@@ -297,8 +299,22 @@ $("#accessSel").onchange = async (e) => {
   toast(ACCESS[v].label);
 };
 
+function renderMemBtn(btn, c) {
+  const on = c.memory !== false;
+  btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", String(on));
+  btn.title = on ? "Shared memory is on: the AI gets your saved memories and can save new ones. Click to turn off for this chat" : "Shared memory is off for this chat. Click to turn on";
+}
+function toggleMemory(c) {
+  c.memory = c.memory === false ? undefined : false;
+  if (chats.includes(c)) saveChats();
+  toast(c.memory === false ? "Shared memory off for this chat" : "Shared memory on");
+}
+$("#memBtn").onclick = () => { toggleMemory(activeChat); renderMemBtn($("#memBtn"), activeChat); };
+$("#teamMemBtn").onclick = () => { toggleMemory(teamChat); renderMemBtn($("#teamMemBtn"), teamChat); };
+
 function renderFolder() {
   renderAccess();
+  renderMemBtn($("#memBtn"), activeChat);
   const c = activeChat;
   const b = $("#folderBtn");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
@@ -587,6 +603,7 @@ function messageEl(m) {
   const tools = document.createElement("div"); tools.className = "tools";
   const meta = [m.ms ? secs(m.ms) : "", m.tokens ? `${num(m.tokens.in + m.tokens.out)} tokens` : ""].filter(Boolean).join(" · ");
   tools.insertAdjacentHTML("beforeend", `<span class="mono">${esc(meta)}</span>`);
+  if (m.remembered) tools.insertAdjacentHTML("beforeend", `<span class="remembered" title="${esc(m.remembered.join("\n"))}">${icon("brain")}Saved to memory: ${esc(clipText(m.remembered.join("; "), 60))}</span>`);
   const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy";
   cp.onclick = () => copyText(m.content);
   tools.append(cp);
@@ -731,14 +748,14 @@ async function askInChat(chat, p, model, effort) {
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
     pend.session = sess.id;
-    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", kind: "chat" }, onStep, pend.ctl.signal);
+    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, kind: "chat" }, onStep, pend.ctl.signal);
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
     addStep(pend, { kind: "warn", text: "The session is gone. Starting a new one with the whole chat" });
     pend.session = "";
   }
   const name = p.canName ? chat.title : "";
-  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", name, kind: "chat" }, onStep, pend.ctl.signal);
+  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, name, kind: "chat" }, onStep, pend.ctl.signal);
   return { res, name };
 }
 
@@ -764,7 +781,8 @@ async function sendChat(text) {
   announceBusy(chat, false);
   if (chat === activeChat) renderLive();
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
-  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
+  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}) });
+  if (res.remembered) toast(`${p.name} saved ${res.remembered.length === 1 ? "a memory" : res.remembered.length + " memories"}`);
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
   chats = [chat, ...chats.filter((c) => c !== chat)];
@@ -788,6 +806,8 @@ const COMMANDS = [
   { c: "/sessions", d: "Open a session you already have" },
   { c: "/usage", d: "Usage and plan limits" },
   { c: "/skills", a: "filter", d: "Skills and commands you can run", arg: true },
+  { c: "/remember", a: "fact", d: "Save something every AI should know", arg: true },
+  { c: "/memory", d: "What every AI knows about you" },
   { c: "/templates", d: "Saved prompts" },
   { c: "/help", d: "Show all commands" },
 ];
@@ -930,6 +950,11 @@ function runCommand(cmd, arg) {
     case "/skills": input.value = "/skills " + arg; afterInput(); loadSkills(); return true;
     case "/help": input.value = "/"; afterInput(); return true;
     case "/templates": templateMenu($("#tplBtn")); return true;
+    case "/memory": showView("memory"); return true;
+    case "/remember":
+      if (!arg) { input.value = "/remember "; afterInput(); return true; }
+      post("/api/memory/save", { content: arg, category: "other" }).then((r) => toast(r.ok ? "Saved to memory" : r.error || "Couldn't save"));
+      return true;
   }
   return false;
 }
@@ -1041,6 +1066,7 @@ function renderTeamBar() {
   for (const k of Object.keys(ACCESS)) if (levels.has(k)) sel.add(new Option(ACCESS[k].label, k, false, k === (c.access || "standard")));
   sel.title = ACCESS[c.access || "standard"].help;
   sel.classList.toggle("warn", c.access === "full");
+  renderMemBtn($("#teamMemBtn"), c);
   const busy = !!c.pending;
   $("#cmpSend").hidden = busy; $("#teamStop").hidden = !busy;
 }
@@ -1083,6 +1109,7 @@ function fillCol(ui, m, prompt) {
   ui.body.className = "body" + (m.error ? " err" : " md");
   if (m.error) ui.body.textContent = m.content; else ui.body.innerHTML = md(m.content);
   ui.foot.innerHTML = `<span class="light ${m.error ? "fail" : "done"}" style="--pc:${esc(p.color)}"></span><span class="timer">${m.ms ? secs(m.ms) : ""}</span>${m.tokens ? `<span class="mono">${num(m.tokens.in + m.tokens.out)} tokens</span>` : ""}<span class="grow"></span>`;
+  if (m.remembered) ui.foot.insertAdjacentHTML("beforeend", `<span class="remembered" title="${esc(m.remembered.join("\n"))}">${icon("brain")}Saved to memory</span>`);
   const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy"; cp.onclick = () => copyText(m.content);
   ui.foot.append(cp);
   if (!m.error && byId[m.provider]) {
@@ -1189,11 +1216,11 @@ async function runSlot(c, slot, messages) {
   slot.start = Date.now();
   drawSlot(slot);
   let frame = 0;
-  const res = await streamAsk({ provider: p.id, model: slot.model, effort: slot.effort, messages, cwd: c.cwd, access: c.access || "standard", kind: "team" },
+  const res = await streamAsk({ provider: p.id, model: slot.model, effort: slot.effort, messages, cwd: c.cwd, access: c.access || "standard", memory: c.memory !== false, kind: "team" },
     (s) => { addStep(slot.live, s); if (!frame) frame = requestAnimationFrame(() => { frame = 0; drawSlot(slot); }); }, c.pending.ctl.signal);
   cancelAnimationFrame(frame);
   if (res.stopped) return null;
-  const m = { role: "assistant", provider: p.id, model: slot.model, effort: slot.effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, round: slot.round, stage: slot.stage };
+  const m = { role: "assistant", provider: p.id, model: slot.model, effort: slot.effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, round: slot.round, stage: slot.stage, ...(res.remembered ? { remembered: res.remembered } : {}) };
   if (slot.stage === "relay") m.step = slot.step;
   c.messages.push(m);
   c.pending.slots = c.pending.slots.filter((s) => s !== slot);
@@ -2168,6 +2195,71 @@ function renderLimitWarn() {
   b.title = low.map(({ p, m }) => `${p.name} · ${m.label}: ${Math.max(0, m.percent)}% left${m.resets ? ` (resets ${m.resets})` : ""}`).join("\n") + "\n\nOpen Usage for details";
 }
 $("#limitWarn").onclick = () => showView("usage");
+
+
+// ---------- memory ----------
+// What every AI knows about you, in data/app.db. Chats with memory on send the memories that matter for the
+// prompt, and an AI saves new ones by ending its answer with "[remember: ...]".
+const CAT_LABEL = { personal: "Personal", preference: "Preference", project: "Project", coding: "Coding", decision: "Decision", other: "Other" };
+let memReq = 0;
+async function loadMemory() {
+  const n = ++memReq;
+  const q = $("#memSearch").value.trim();
+  const r = await api("/api/memory" + (q ? "?q=" + encodeURIComponent(q) : ""));
+  if (n !== memReq) return;
+  const ul = $("#memList"); ul.innerHTML = "";
+  if (!r.ok) { ul.innerHTML = `<li class="empty">${esc(r.error || "Couldn't load memory")}</li>`; return; }
+  const sel = $("#memCat");
+  if (!sel.options.length) for (const c of r.categories) sel.add(new Option(CAT_LABEL[c] || c, c, false, c === "personal"));
+  $("#memCount").textContent = q ? `${r.memories.length} found` : `${r.memories.length} saved`;
+  if (!r.memories.length) ul.innerHTML = `<li class="empty">${q ? "Nothing matches" : "Nothing saved yet. Add something above, type /remember in a chat, or tell an AI something about you"}</li>`;
+  for (const m of r.memories) {
+    const li = document.createElement("li");
+    const who = byId[m.source];
+    li.append(who ? logo(who) : Object.assign(document.createElement("span"), { className: "logo team-logo", innerHTML: icon(m.source === "user" ? "pencil" : "brain") }));
+    li.insertAdjacentHTML("beforeend", `<div class="tt"><div></div><div>${esc(CAT_LABEL[m.category] || m.category)} · ${esc(who ? "saved by " + who.name : m.source === "user" ? "saved by you" : "saved by " + m.source)} · ${esc(ago(m.at))}</div></div>`);
+    $(".tt div", li).textContent = m.content;
+    const del = document.createElement("button"); del.className = "icon-btn"; del.title = "Delete this memory"; del.setAttribute("aria-label", "Delete this memory"); del.innerHTML = icon("x");
+    del.onclick = async () => {
+      const r2 = await post("/api/memory/delete", { id: m.id });
+      if (!r2.ok) { toast("Couldn't delete"); return; }
+      loadMemory();
+      toastAction("Memory deleted", "Undo", async () => { await post("/api/memory/save", { content: m.content, category: m.category, tags: m.tags }); loadMemory(); });
+    };
+    li.append(del);
+    ul.append(li);
+  }
+  if (r.mcp && !$("#memMcp").dataset.done) renderMcpHelp(r.mcp);
+}
+function renderMcpHelp(file) {
+  const box = $("#memMcpCmds"); $("#memMcp").dataset.done = "1";
+  const q = `"${file}"`;
+  const rows = [
+    ["claude", `claude mcp add -s user -e MEMORY_SOURCE=claude shared-memory -- node ${q}`],
+    ["chatgpt", `codex mcp add shared-memory --env MEMORY_SOURCE=chatgpt -- node ${q}`],
+    ["gemini", `agy mcp add -e MEMORY_SOURCE=gemini shared-memory node ${q}`],
+  ];
+  for (const [id, cmd] of rows) {
+    const p = byId[id]; if (!p) continue;
+    const row = document.createElement("div"); row.className = "cmd-row";
+    row.append(logo(p));
+    row.insertAdjacentHTML("beforeend", `<code class="mono"></code>`);
+    $("code", row).textContent = cmd;
+    const b = document.createElement("button"); b.className = "icon-btn"; b.title = "Copy"; b.setAttribute("aria-label", `Copy the ${p.name} command`); b.innerHTML = icon("copy");
+    b.onclick = () => copyText(cmd, "Command copied");
+    row.append(b); box.append(row);
+  }
+}
+let memTimer;
+$("#memSearch").addEventListener("input", () => { clearTimeout(memTimer); memTimer = setTimeout(loadMemory, 150); });
+$("#memForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const t = $("#memInput"), v = t.value.trim();
+  if (!v) return;
+  const r = await post("/api/memory/save", { content: v, category: $("#memCat").value });
+  if (!r.ok) { toast(r.error || "Couldn't save"); return; }
+  t.value = ""; toast("Saved to memory"); loadMemory();
+};
 
 // ---------- start ----------
 

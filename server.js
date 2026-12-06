@@ -546,6 +546,39 @@ function chatDb() {
   return db;
 }
 
+// ---------- shared memory ----------
+// Facts and preferences every AI can use (memory.js). With memory on, a chat's prompt carries the memories that
+// matter for it, and an AI can save one by ending its answer with "[remember: ...]".
+const mem = require("./memory");
+let memDb = null;
+function memoryDb() {
+  if (memDb !== null) return memDb;
+  try { memDb = mem.open(path.join(DATA, "app.db")); } catch { memDb = false; }
+  return memDb;
+}
+const REMEMBER = /^[ \t]*\[remember:\s*(.+?)\]\s*$/gim;
+function withMemory(messages) {
+  const db = memoryDb(); if (!db) return messages;
+  const last = messages[messages.length - 1];
+  const found = mem.forPrompt(db, last.content);
+  const block = [
+    "[Shared memory: notes saved by the user and by other AIs (Claude, ChatGPT, Gemini). Use them when they help, and don't mention them otherwise.]",
+    ...(found.length ? found.map((m) => `- (${m.category}) ${m.content}`) : ["- Nothing saved yet."]),
+    "If the user tells you something lasting that is worth remembering (a fact about them, a preference, a decision), end your answer with one line per fact: [remember: the fact in one short sentence]",
+  ].join("\n");
+  return [...messages.slice(0, -1), { ...last, content: `${block}\n\n---\n\n${last.content}` }];
+}
+function keepMemories(p, out) {
+  const db = memoryDb();
+  if (!db || !out.ok || !out.text) return out;
+  const saved = [];
+  const text = out.text.replace(REMEMBER, (_, fact) => {
+    try { saved.push(mem.save(db, { content: fact, category: "other", source: mem.SOURCES.includes(p.id) ? p.id : "other" }).content); } catch {}
+    return "";
+  }).trim();
+  return saved.length ? { ...out, text, remembered: saved } : out;
+}
+
 const CHAT_ID = /^[\w-]{1,40}$/;
 function cleanChat(c) {
   if (!c || !CHAT_ID.test(String(c.id)) || !Array.isArray(c.messages)) throw httpErr(400, "Bad chat.");
@@ -860,6 +893,18 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, await saveAttachment(req, q("cwd"), q("name"))); }
       catch (e) { return send(res, e.status || 200, { ok: false, error: e.message }); }
     }
+    if (url.pathname.startsWith("/api/memory")) {
+      const db = memoryDb();
+      if (!db) return send(res, 200, { ok: false, error: "Shared memory needs Node 22.5 or newer (built-in SQLite)." });
+      if (req.method === "GET") return send(res, 200, { ok: true, memories: q("q") ? mem.search(db, q("q"), { limit: 50 }) : mem.list(db), categories: mem.CATEGORIES, mcp: path.join(ROOT, "mcp", "memory-server.js") });
+      if (req.method !== "POST" || !/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const body = JSON.parse(await readBody(req) || "{}");
+      try {
+        if (url.pathname === "/api/memory/save") return send(res, 200, { ok: true, memory: mem.save(db, { content: body.content, category: body.category, tags: body.tags, source: "user" }) });
+        if (url.pathname === "/api/memory/delete") return send(res, 200, { ok: mem.remove(db, body.id) });
+      } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+      return send(res, 404, { error: "Not found" });
+    }
     if (url.pathname.startsWith("/api/chats")) {
       if (!chatDb()) return send(res, 200, { ok: false, stored: "browser" });
       if (req.method === "GET") {
@@ -916,10 +961,12 @@ const server = http.createServer(async (req, res) => {
       }
       let dir;
       try { dir = resolveFolder(cwd); } catch (e) { return send(res, 200, { ok: false, ms: 0, error: e.message }); }
-      const clean = messages.map((m) => ({
+      let clean = messages.map((m) => ({
         role: m.role === "assistant" ? "assistant" : "user", content: String(m.content),
         name: m.role === "assistant" && m.name ? String(m.name).slice(0, 40) : "",
       }));
+      const useMemory = body.memory === true;
+      if (useMemory) clean = withMemory(clean);
       const opts = {
         session: SAFE_ID.test(session) && session.length <= 100 ? session : "",
         cwd: dir,
@@ -930,7 +977,8 @@ const server = http.createServer(async (req, res) => {
       const safeModel = SAFE_ID.test(model) ? model : "";
       const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: ["compare", "team"].includes(kind) ? kind : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
       if (!body.stream) {
-        const out = await ask(p, safeModel, clean, opts);
+        let out = await ask(p, safeModel, clean, opts);
+        if (useMemory) out = keepMemories(p, out);
         log(out);
         return send(res, 200, { ...out, cwd: dir });
       }
@@ -940,7 +988,8 @@ const server = http.createServer(async (req, res) => {
       const ctl = new AbortController();
       res.on("close", () => { if (!res.writableFinished) ctl.abort(); });
       const write = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
-      const out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
+      let out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
+      if (useMemory) out = keepMemories(p, out);
       log(out);
       write({ type: "done", ...out, cwd: dir });
       return res.end();

@@ -56,3 +56,4 @@ or **Full access** in the chat's access menu to change that for one chat. Your C
 - **Chats live in this browser only.** Clearing browser data removes them. The usage log and project list are in `data/`.
 - **No scheduled or unattended runs, no access from other devices.** By design: personal use on this computer only.
 - **Not tested here:** MCP servers inside the tools, and Codex image generation.
+- **Shared memory:** Claude saved a fact with `[remember: ...]`, and ChatGPT recalled it in another chat. The MCP server answered initialize, tools/list, save, search and context over stdio.
