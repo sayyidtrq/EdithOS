@@ -14,6 +14,7 @@ if (SIDE) document.documentElement.classList.add("in-side");
 
 // Line icons (lucide shapes), 16px, 1.5 stroke, colored by the text around them.
 const ICONS = {
+  plug: '<path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   compare: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
   sessions: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
@@ -113,10 +114,10 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const modelText = (p, model, effort) => modelLabel(p, model) + (effort ? ` · ${cap(effort)}` : "");
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2400) {
   const t = $("#toast");
   t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), Math.max(ms, Math.min(9000, msg.length * 60)));
 }
 function copyText(text, msg = "Copied") {
   navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy"));
@@ -318,6 +319,7 @@ $("#teamMemBtn").onclick = () => { toggleMemory(teamChat); renderMemBtn($("#team
 function renderFolder() {
   renderAccess();
   renderMemBtn($("#memBtn"), activeChat);
+  renderToolsBtn();
   const c = activeChat;
   const b = $("#folderBtn");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
@@ -594,6 +596,7 @@ function messageEl(m) {
   const body = document.createElement("div"); body.className = "body md";
   if (m.error) body.textContent = m.content; else body.innerHTML = md(m.content);
   el.append(body);
+  if (m.denied && !m.fromSession) { const row = document.createElement("div"); row.className = "denied-row"; row.append(...deniedEls(m)); el.append(row); }
   const tools = document.createElement("div"); tools.className = "tools";
   const meta = [m.ms ? secs(m.ms) : "", m.tokens ? `${num(m.tokens.in + m.tokens.out)} tokens` : ""].filter(Boolean).join(" · ");
   tools.insertAdjacentHTML("beforeend", `<span class="mono">${esc(meta)}</span>`);
@@ -747,14 +750,14 @@ async function askInChat(chat, p, model, effort) {
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
     pend.session = sess.id;
-    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, kind: "chat" }, onStep, pend.ctl.signal);
+    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), kind: "chat" }, onStep, pend.ctl.signal);
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
     addStep(pend, { kind: "warn", text: "The session is gone. Starting a new one with the whole chat" });
     pend.session = "";
   }
   const name = p.canName ? chat.title : "";
-  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, name, kind: "chat" }, onStep, pend.ctl.signal);
+  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), name, kind: "chat" }, onStep, pend.ctl.signal);
   return { res, name };
 }
 
@@ -780,7 +783,7 @@ async function sendChat(text) {
   announceBusy(chat, false);
   if (chat === activeChat) renderLive();
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
-  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}) });
+  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.denied ? { denied: res.denied } : {}) });
   if (res.remembered) toast(`${p.name} saved ${res.remembered.length === 1 ? "a memory" : res.remembered.length + " memories"}`);
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
@@ -996,12 +999,8 @@ $("#chatForm").onsubmit = (e) => {
     runCommand(m[1].toLowerCase(), (m[2] || "").trim());
     return;
   }
-  // Gmail, Calendar or Drive asked of an AI without the Google tools: offer Gemini first. Enter again sends anyway.
-  if (googleState.connected && current !== "gemini" && byId.gemini && GOOGLE_WORDS.test(v) && googleHinted !== v) {
-    googleHinted = v;
-    toastAction(`Only Gemini has your Google tools. Press Enter again to ask ${byId[current].name} anyway`, "Ask Gemini", () => { setCurrent("gemini"); input.value = ""; autoGrow(input); sendChat(v); }, 8000);
-    return;
-  }
+  // Gmail, Calendar or Drive asked of an AI that can't reach them: offer the one that can. Enter again sends anyway.
+  if (GOOGLE_WORDS.test(v) && googleHinted !== v && googleHint(v)) { googleHinted = v; return; }
   googleHinted = "";
   input.value = ""; autoGrow(input); slashBox.hidden = true;
   sendChat(v);
@@ -2433,6 +2432,121 @@ $("#memForm").onsubmit = async (e) => {
 // Gmail, Calendar, Drive and Tasks for Gemini (the personal agent), with your own Google Cloud OAuth client.
 // Sending email and creating events wait here for your approval.
 let googleState = { connected: false, pending: 0 };
+// ---------- connectors ----------
+// The MCP servers each AI already has (Claude's claude.ai connectors and plugins, Codex's servers, agy's).
+// Claude asks before using one, and a question is a refusal here, so a chat allows the ones it needs.
+// Codex uses its servers freely, so a chat can turn one off instead.
+const mcpState = {};
+const mcpOf = (chat, p) => ({ mcpAllow: (chat.mcpAllow || {})[p.id] || [], mcpOff: (chat.mcpOff || {})[p.id] || [] });
+const mcpMode = (pid) => (pid === "claude" ? "allow" : pid === "chatgpt" ? "off" : "none");
+async function loadTools(pid, fresh = false) {
+  const st = mcpState[pid] || (mcpState[pid] = {});
+  if (st.loading) return st.loading;
+  st.loading = api(`/api/tools?provider=${encodeURIComponent(pid)}${fresh ? "&fresh=1" : ""}`).then((r) => {
+    Object.assign(st, { servers: r.ok ? r.servers : st.servers || null, error: r.ok ? "" : r.error, signIn: r.signIn || "", loading: null });
+    if (pid === current) renderToolsBtn();
+    return st;
+  }).catch(() => { st.loading = null; return st; });
+  return st.loading;
+}
+const serverName = (pid, id) => ((mcpState[pid]?.servers || []).find((x) => x.id === id) || {}).name || id.replace(/^claude_ai_/, "").replace(/_/g, " ");
+const shortName = (name) => String(name).replace(/^claude\.ai\s+/i, "").replace(/^plugin:[^:]+:/, "");
+function chatList(chat, key, pid) { const o = chat[key] || (chat[key] = {}); return o[pid] || (o[pid] = []); }
+function setTool(chat, key, pid, id, on) {
+  const list = chatList(chat, key, pid), i = list.indexOf(id);
+  if (on && i < 0) list.push(id);
+  if (!on && i >= 0) list.splice(i, 1);
+  if (!list.length) delete chat[key][pid];
+  if (chats.includes(chat)) saveChats();
+  if (chat === activeChat) renderToolsBtn();
+}
+function renderToolsBtn() {
+  const b = $("#toolsBtn"); if (!b) return;
+  const p = byId[current], mode = mcpMode(current);
+  b.hidden = !p || mode === "none" && !(mcpState[current]?.servers || []).length;
+  if (b.hidden) return;
+  const n = mode === "allow" ? ((activeChat.mcpAllow || {})[current] || []).length : ((activeChat.mcpOff || {})[current] || []).length;
+  b.innerHTML = icon("plug") + `<span>Connectors</span>` + (n ? `<span class="count">${mode === "allow" ? n : "−" + n}</span>` : "");
+  b.title = mode === "allow" ? (n ? `${p.name} may use ${n} connector${n === 1 ? "" : "s"} in this chat` : `${p.name}'s connectors. It asks before using one, which is a refusal here, so allow the ones this chat needs`) : n ? `${n} of ${p.name}'s connectors are off in this chat` : `${p.name}'s connectors. All on`;
+}
+async function toolsMenu(anchor) {
+  const p = byId[current], pid = current, chat = activeChat, mode = mcpMode(pid);
+  let st = mcpState[pid];
+  if (!st || !st.servers && !st.error) { toast(`Checking ${p.name}'s connectors…`); st = await loadTools(pid); }
+  const items = [{ heading: `${p.name}'s connectors` }];
+  const rank = { on: 0, auth: 1, off: 2, error: 3 };
+  const servers = [...(st.servers || [])].sort((x, y) => rank[x.status] - rank[y.status]);
+  if (st.error) items.push({ heading: st.error });
+  else if (!servers.length) items.push({ heading: "None set up yet" });
+  const allowed = (chat.mcpAllow || {})[pid] || [], off = (chat.mcpOff || {})[pid] || [];
+  for (const x of servers) {
+    const name = shortName(x.name), count = x.tools ? ` · ${x.tools} tools` : "";
+    if (x.status === "auth") { items.push({ label: name, icon: "alert", sub: "Needs sign-in", onClick: () => toast(st.signIn || "Sign in to it in the tool itself, then refresh") }); continue; }
+    if (x.status === "off" || x.status === "error") { items.push({ label: name, icon: "minus", sub: x.status === "off" ? `Turned off in ${p.name}` : "Not working", onClick: () => toast(x.status === "off" ? `Turn it on in ${p.name} itself first` : `${p.name} couldn't start it. Check it in a terminal`) }); continue; }
+    if (mode === "allow") {
+      const on = allowed.includes(x.id);
+      items.push({ label: name, icon: on ? "check" : "plug", sub: (on ? "Allowed in this chat" : "Not allowed") + count, onClick: () => { setTool(chat, "mcpAllow", pid, x.id, !on); toast(on ? `${name} not allowed anymore` : `${p.name} may use ${name} in this chat`); } });
+    } else if (mode === "off") {
+      const isOff = off.includes(x.id);
+      items.push({ label: name, icon: isOff ? "minus" : "check", sub: isOff ? "Off in this chat" : "On", onClick: () => { setTool(chat, "mcpOff", pid, x.id, !isOff); toast(isOff ? `${name} on again` : `${name} off in this chat`); } });
+    } else items.push({ label: name, icon: "check", sub: "On", onClick: () => toast(`${p.name} decides when to use ${name}`) });
+  }
+  const usable = servers.filter((x) => x.status === "on");
+  if (mode === "allow" && usable.length > 1) items.push("-",
+    allowed.length < usable.length
+      ? { label: "Allow all connected", icon: "check", onClick: () => { for (const x of usable) setTool(chat, "mcpAllow", pid, x.id, true); toast(`${p.name} may use all ${usable.length} connectors in this chat`); } }
+      : { label: "Allow none", icon: "minus", onClick: () => { for (const x of usable) setTool(chat, "mcpAllow", pid, x.id, false); toast("No connectors allowed"); } });
+  items.push("-", { label: "Refresh this list", icon: "refresh", onClick: async () => { toast(`Checking ${p.name}'s connectors…`); await loadTools(pid, true); toolsMenu(anchor); } });
+  if (st.signIn && (servers.some((x) => x.status === "auth") || !servers.length)) items.push({ label: "How to add or sign in", icon: "terminal", onClick: () => toast(st.signIn) });
+  showMenu(anchor, items, { align: "right" });
+}
+$("#toolsBtn").onclick = (e) => toolsMenu(e.currentTarget);
+
+// What the AI was refused, and a way to allow it and try again.
+function deniedEls(m) {
+  const p = byId[m.provider] || { name: m.provider }, out = [];
+  const ids = [...new Set(m.denied.map((t) => (/^mcp__(.+?)__/.exec(t) || [])[1]).filter(Boolean))];
+  const builtin = m.denied.filter((t) => !t.startsWith("mcp__"));
+  const allowed = (activeChat.mcpAllow || {})[m.provider] || [];
+  const last = activeChat.messages[activeChat.messages.length - 1] === m;
+  for (const id of ids) {
+    const name = shortName(serverName(m.provider, id));
+    out.push(Object.assign(document.createElement("span"), { className: "denied", innerHTML: `${icon("alert")}${esc(p.name)} wasn't allowed to use ${esc(name)}` }));
+    if (allowed.includes(id) || !last || activeChat.pending) continue;
+    const b = document.createElement("button"); b.innerHTML = icon("check") + `Allow ${esc(name)} and retry`;
+    b.title = `Lets ${p.name} use ${name} in this chat (change it under Connectors), then asks again`;
+    b.onclick = () => {
+      setTool(activeChat, "mcpAllow", m.provider, id, true);
+      if (current !== m.provider) setCurrent(m.provider);
+      sendChat(`You can use ${name} now. Please try again.`);
+    };
+    out.push(b);
+  }
+  if (builtin.length) out.push(Object.assign(document.createElement("span"), { className: "denied", innerHTML: `${icon("alert")}${esc(p.name)} wasn't allowed to use ${esc(builtin.slice(0, 3).join(", "))}. Change what it may do with the access menu above` }));
+  return out;
+}
+
+// Gmail, Calendar or Drive: who can reach them? Returns true when it showed a hint.
+const GOOGLE_SERVER = /gmail|calendar|drive|google/i;
+function googleHint(v) {
+  const sendWith = (pid, allow) => { if (allow) for (const id of allow) setTool(activeChat, "mcpAllow", pid, id, true); setCurrent(pid); input.value = ""; autoGrow(input); sendChat(v); };
+  const claudeG = (mcpState.claude?.servers || []).filter((x) => GOOGLE_SERVER.test(x.name));
+  const ready = claudeG.filter((x) => x.status === "on").map((x) => x.id);
+  if (current === "claude" && claudeG.length) {
+    const allowed = (activeChat.mcpAllow || {}).claude || [];
+    const missing = ready.filter((id) => !allowed.includes(id));
+    if (missing.length) { toastAction(`Claude needs your OK to use ${missing.map((id) => shortName(serverName("claude", id))).join(" and ")}. Press Enter again to ask without it`, "Allow and ask", () => sendWith("claude", missing), 8000); return true; }
+    if (!ready.length) { toast("Claude's Google connectors need sign-in first: open claude in a terminal, type /mcp and sign in to Gmail, Calendar or Drive. Press Enter again to ask anyway", 9000); return true; }
+    return false;
+  }
+  if (current === "gemini" && googleState.connected) return false;
+  if (googleState.connected && byId.gemini) { toastAction(`Gemini has your Google tools. Press Enter again to ask ${byId[current].name} anyway`, "Ask Gemini", () => sendWith("gemini"), 8000); return true; }
+  if (ready.length && byId.claude && current !== "claude") { toastAction(`Claude has your Google connectors. Press Enter again to ask ${byId[current].name} anyway`, "Ask Claude", () => sendWith("claude", ready), 8000); return true; }
+  return false;
+}
+// Claude's list takes a few seconds, so get it once in the background.
+if (!SIDE) setTimeout(() => { if (byId.claude) loadTools("claude"); }, 4000);
+
 let googleHinted = "";
 const GOOGLE_WORDS = /\b(e-?mails?|gmail|inbox|unread|calendar|meetings?|schedule|appointments?|google drive|drive|google docs?|sheets?|my tasks|to-?do)\b/i;
 let lastPending = 0;

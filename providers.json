@@ -105,6 +105,17 @@
           "--permission-mode",
           "bypassPermissions"
         ]
+      },
+      "mcp": {
+        "list": "init",
+        "statusField": "mcp_servers",
+        "toolsField": "tools",
+        "deniedField": "permission_denials",
+        "allowArgs": [
+          "--allowedTools",
+          "{tools}"
+        ],
+        "signIn": "Open claude in a terminal, type /mcp, pick the connector and sign in. Then refresh this list."
       }
     },
     {
@@ -179,6 +190,19 @@
         "full": [
           "--dangerously-bypass-approvals-and-sandbox"
         ]
+      },
+      "mcp": {
+        "list": [
+          "mcp",
+          "list",
+          "--json"
+        ],
+        "format": "json",
+        "offArgs": [
+          "-c",
+          "mcp_servers.{name}.enabled=false"
+        ],
+        "signIn": "Run codex mcp login <name> in a terminal, then refresh this list."
       }
     },
     {
@@ -261,6 +285,14 @@
         "full": [
           "--dangerously-skip-permissions"
         ]
+      },
+      "mcp": {
+        "list": [
+          "mcp",
+          "list"
+        ],
+        "format": "text",
+        "signIn": "Add servers with agy mcp add in a terminal, then refresh this list."
       }
     }
   ]

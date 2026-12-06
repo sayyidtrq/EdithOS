@@ -268,6 +268,8 @@ function parseOutput(p, out) {
     usage: tokens(getPath(j, p.usageField)),
     skills: p.skillsField ? getPath(j, p.skillsField) : undefined,
     commands: p.commandsField ? getPath(j, p.commandsField) : undefined,
+    servers: p.mcp && p.mcp.statusField ? mcpFromInit(p, j) : undefined,
+    denied: p.mcp && p.mcp.deniedField ? [...new Set((getPath(j, p.mcp.deniedField) || []).map((d) => String(d.tool_name || "")).filter(Boolean))].slice(0, 20) : undefined,
   };
 }
 
@@ -323,7 +325,7 @@ function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
   return earlier.length ? make(cut) : last;
 }
 
-async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", access = "standard", onStep, signal } = {}) {
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", access = "standard", mcpAllow = [], mcpOff = [], onStep, signal } = {}) {
   const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
   const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
@@ -337,6 +339,10 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   // Access: "standard" (the tool's own permission rules), "edit" (may change files) or "full" (no permission checks).
   const accessArgs = (p.access && (p.access[access] || p.access.standard)) || [];
   const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : []), ...accessArgs];
+  // Connectors this chat allows (they'd ask first, which is a refusal here) or turns off.
+  const allow = mcpIds(mcpAllow), off = mcpIds(mcpOff);
+  if (p.mcp && p.mcp.allowArgs && allow.length) args.push(...p.mcp.allowArgs.map((a) => a.replace("{tools}", () => allow.map((id) => `mcp__${id}`).join(","))));
+  if (p.mcp && p.mcp.offArgs) for (const n of off) args.push(...p.mcp.offArgs.map((a) => a.replace("{name}", () => n)));
   const reader = onStep && EVENT_READERS[p.events];
   const st = {};
   const onLine = reader ? (line) => {
@@ -356,7 +362,7 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   try {
     const res = parseOutput(p, r.out);
     if (res.skills) skillCache.set(p.id, { at: Date.now(), skills: res.skills, commands: res.commands || [] });
-    return { ok: true, ms: r.ms, text: res.text, session: res.session || (resumed ? session : ""), usage: res.usage };
+    return { ok: true, ms: r.ms, text: res.text, session: res.session || (resumed ? session : ""), usage: res.usage, ...(res.denied && res.denied.length ? { denied: res.denied } : {}) };
   } catch (e) {
     return { ok: false, ms: r.ms, error: e.message };
   }
@@ -412,6 +418,46 @@ async function planLimits(p) {
 // Skills come from the tool's start-up info ("skillsCommand"). Cached for 10 minutes,
 // and refreshed for free whenever a chat answer carries the same info.
 const skillCache = new Map();
+// ---------- connectors (MCP servers each tool already has) ----------
+// Listed from the tool itself; a chat can allow a server (Claude: --allowedTools mcp__<id>) or turn one off
+// (Codex: -c mcp_servers.<name>.enabled=false). Statuses: on, auth (needs sign-in), off.
+const mcpCache = new Map();
+const mcpId = (name) => String(name).replace(/[^A-Za-z0-9_-]/g, "_");
+function mcpFromInit(p, j) {
+  const servers = getPath(j, p.mcp.statusField);
+  if (!Array.isArray(servers)) return undefined;
+  const tools = getPath(j, p.mcp.toolsField || "tools") || [];
+  const list = servers.map((x) => {
+    const id = mcpId(x.name);
+    return { name: x.name, id, status: /^(connected|pending)$/.test(x.status) ? "on" : /auth/.test(x.status) ? "auth" : x.status === "disabled" ? "off" : "error", tools: tools.filter((t) => String(t).startsWith(`mcp__${id}__`)).length };
+  });
+  mcpCache.set(p.id, { at: Date.now(), servers: list });
+  return list;
+}
+async function listMcp(p, fresh) {
+  if (!p.mcp) return { ok: false, error: `${p.name} can't list its connectors here.` };
+  const c = mcpCache.get(p.id);
+  if (c && !fresh && Date.now() - c.at < 10 * 60 * 1000) return { ok: true, servers: c.servers, at: c.at };
+  let servers = [];
+  if (p.mcp.list === "init") {
+    const r = await run(p.command, p.skillsCommand, { timeout: 90000 });
+    if (r.code !== 0) return { ok: false, error: explainFailure(p, r) };
+    servers = mcpFromInit(p, parseJson({ output: "jsonl" }, r.out) || {}) || [];
+  } else {
+    const r = await run(p.command, p.mcp.list, { timeout: 60000 });
+    if (r.code !== 0) return { ok: false, error: explainFailure(p, r) };
+    if (p.mcp.format === "json") {
+      let arr = []; try { arr = JSON.parse(r.out.slice(r.out.indexOf("["))); } catch {}
+      servers = arr.map((x) => ({ name: x.name, id: x.name, status: x.enabled === false ? "off" : /not.?logged|unauth/i.test(x.auth_status || "") ? "auth" : "on", tools: null }));
+    } else {
+      servers = r.out.split(/\r?\n/).filter((l) => /^\S/.test(l) && !/^no mcp|^name\b|^-+$/i.test(l.trim())).map((l) => { const name = l.trim().split(/[\s:]+/)[0]; return { name, id: name, status: /disabled/i.test(l) ? "off" : "on", tools: null }; });
+    }
+    mcpCache.set(p.id, { at: Date.now(), servers });
+  }
+  return { ok: true, servers, at: Date.now() };
+}
+const mcpIds = (list) => (Array.isArray(list) ? list : []).map(String).filter((x) => /^[\w.-]{1,80}$/.test(x)).slice(0, 40);
+
 async function listSkills(p, fresh) {
   const c = skillCache.get(p.id);
   if (c && !fresh && Date.now() - c.at < 10 * 60 * 1000) return { ok: true, skills: c.skills, commands: c.commands };
@@ -882,6 +928,10 @@ const server = http.createServer(async (req, res) => {
       if (!p.skillsCommand) return send(res, 200, { ok: false, error: `${p.name} can't list its skills here.` });
       return send(res, 200, await listSkills(p, q("fresh") === "1"));
     }
+    if (req.method === "GET" && url.pathname === "/api/tools") {
+      const p = provider();
+      return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
     if (req.method === "GET" && url.pathname === "/api/folder") {
       try { return send(res, 200, folderInfo(resolveFolder(q("path")))); }
       catch (e) { return send(res, 200, { ok: false, error: e.message }); }
@@ -1036,6 +1086,7 @@ const server = http.createServer(async (req, res) => {
         name: String(name).replace(/[\r\n]+/g, " ").trim().slice(0, 80),
         effort: String(effort),
         access: ["standard", "edit", "full"].includes(access) ? access : "standard",
+        mcpAllow: mcpIds(body.mcpAllow), mcpOff: mcpIds(body.mcpOff),
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
       const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: ["compare", "team"].includes(kind) ? kind : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });

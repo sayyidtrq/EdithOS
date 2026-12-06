@@ -28,7 +28,14 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   OAuth client (no packages). Set it up on the Google page: add your Desktop app client JSON, sign in, then
   Add to Gemini (runs `agy mcp add google-workspace ...`). Gemini can search and read mail, events, files and
   tasks, save drafts and add tasks. **Sending email and creating events wait on the Google page until you approve
-  them.** Your client and sign-in stay in `data/`. Asking another AI about mail or your calendar offers Gemini.
+  them.** Your client and sign-in stay in `data/`. Asking another AI about mail or your calendar offers Gemini,
+  or Claude when its own Gmail, Calendar or Drive connector is signed in.
+- **Connectors:** the Connectors button in the chat bar lists the MCP servers the current AI already has (Claude's
+  claude.ai connectors and plugins, Codex's servers, agy's), with their state. Claude asks before using a
+  connector, which is a refusal here, so a chat allows the ones it needs (`--allowedTools mcp__<server>`) without
+  turning on Full access. Codex uses its servers freely, so a chat can turn one off instead. When Claude is refused
+  a connector, the answer says so with an **Allow and retry** button. Connectors that say "Needs sign-in" need
+  one interactive sign-in: run `claude`, type `/mcp`, pick it and sign in.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.
