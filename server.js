@@ -17,10 +17,14 @@ const IS_WIN = process.platform === "win32";
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
 const CONFIG = path.join(ROOT, "providers.json");
+const DATA = path.join(ROOT, "data"); // local usage log, never committed
+const USAGE_LOG = path.join(DATA, "usage.jsonl");
 
-// Empty scratch folder, so the tools never run inside one of your projects.
+// Empty scratch folder, used when a chat has no folder of its own,
+// so the tools never run inside one of your projects by accident.
 const WORKDIR = path.join(os.tmpdir(), "ai-orchestrator-workdir");
 fs.mkdirSync(WORKDIR, { recursive: true });
+const WORKDIR_REAL = realDir(WORKDIR);
 
 // ---------- providers ----------
 
@@ -28,19 +32,31 @@ fs.mkdirSync(WORKDIR, { recursive: true });
 function loadProviders() {
   const list = JSON.parse(fs.readFileSync(CONFIG, "utf8")).providers || [];
   const map = {};
-  for (const p of list) {
-    if (!p.id || !p.command) continue;
-    map[p.id] = {
+  for (const raw of list) {
+    if (!raw.id || !raw.command || raw.enabled === false) continue;
+    const p = {
       args: [], modelArgs: [], promptVia: "stdin", output: "text", models: [{ id: "", label: "Default" }],
-      name: p.id, color: "#888", login: `Install "${p.command}" and sign in.`, ...p,
+      name: raw.id, color: "#888", login: `Install "${raw.command}" and sign in.`, ...raw,
     };
+    const legacy = /^json:(.+)$/.exec(p.output); // old style: "json:field"
+    if (legacy) { p.output = "json"; p.textField = p.textField || legacy[1]; }
+    map[p.id] = p;
   }
   return map;
 }
 
 function publicInfo(p) {
-  const { id, name, company, goodFor, color, logo, models, login, command, listModels } = p;
-  return { id, name, company, goodFor, color, logo, models, login, command, canListModels: !!listModels, installed: !!findBin(command) };
+  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint } = p;
+  return {
+    id, name, company, goodFor, color, logo, models, login, command, resumeHint,
+    installed: !!findBin(command),
+    canListModels: !!p.listModels,
+    canResume: !!p.resumeArgs,
+    canName: !!p.newSessionArgs,
+    canShowLimits: !!p.usageCommand,
+    canListSkills: !!p.skillsCommand,
+    canListSessions: !!p.sessionList,
+  };
 }
 
 // ---------- starting tools (works on Windows, macOS, Linux) ----------
@@ -90,93 +106,163 @@ function winQuote(a) { // only for the last-resort cmd.exe path
   return `"${String(a).replace(/\r?\n/g, " ").replace(/(["^%!&|<>()])/g, "^$1")}"`;
 }
 
-function run(command, args, stdin) {
+function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let child;
     try {
       const c = resolveCommand(command);
       child = c.shell
-        ? spawn([c.cmd, ...args].map(winQuote).join(" "), { cwd: WORKDIR, shell: true, windowsHide: true })
-        : spawn(c.cmd, [...c.pre, ...args], { cwd: WORKDIR, windowsHide: true });
+        ? spawn([c.cmd, ...args].map(winQuote).join(" "), { cwd, shell: true, windowsHide: true })
+        : spawn(c.cmd, [...c.pre, ...args], { cwd, windowsHide: true });
     } catch (e) {
       return resolve({ code: -1, out: "", err: e.message, ms: 0 });
     }
     let out = "", err = "", timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, TIMEOUT_MS);
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeout);
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", (e) => { clearTimeout(timer); resolve({ code: -1, out, err: e.message, missing: e.code === "ENOENT", ms: Date.now() - started }); });
     child.on("close", (code) => { clearTimeout(timer); resolve({ code, out, err, timedOut, ms: Date.now() - started }); });
     child.stdin.on("error", () => {});
-    child.stdin.end(stdin ?? "");
+    child.stdin.end(stdin);
   });
 }
 
-// ---------- asking ----------
+// ---------- reading tool output ----------
 
-// The tools answer one prompt at a time, so for a chat we send the earlier messages along.
-// maxChars: tools that take the prompt as an argument hit the command line limit
-// (about 32,000 characters on Windows), so the oldest messages are left out when needed.
-function buildPrompt(messages, maxChars = Infinity) {
-  const last = messages[messages.length - 1].content;
-  if (messages.length === 1) return last;
-  let earlier = messages.slice(0, -1).map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`);
-  const make = (cut) => `This is an ongoing conversation. Earlier messages${cut ? " (the oldest ones are left out)" : ""}:\n\n` +
-    `${earlier.join("\n\n")}\n\nReply to the user's latest message:\n\n${last}`;
-  let cut = false;
-  while (earlier.length && make(cut).length > maxChars) { earlier.shift(); cut = true; }
-  return earlier.length ? make(cut) : last;
+const getPath = (o, key) => (key ? key.split(".").reduce((v, k) => (v == null ? v : v[k]), o) : undefined);
+
+// "json": one JSON object. "jsonl": one JSON event per line, merged in order (later lines win),
+// so fields from the first event (like a skill list) and the last one (the answer) are both kept.
+function parseJson(p, out) {
+  const t = out.trim();
+  if (p.output === "jsonl") {
+    const merged = {};
+    for (const line of t.split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s.startsWith("{")) continue;
+      try { Object.assign(merged, JSON.parse(s)); } catch {}
+    }
+    return Object.keys(merged).length ? merged : null;
+  }
+  try { return JSON.parse(t.slice(t.indexOf("{"))); } catch { return null; }
 }
 
-const MAX_ARG_PROMPT = 30000;
+function tokens(u) {
+  if (!u || typeof u !== "object") return null;
+  const n = (k) => Number(u[k]) || 0;
+  return { in: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), out: n("output_tokens") };
+}
+
+function toolError(p, j) {
+  if (!j) return "";
+  const asText = (e) => (Array.isArray(e) ? e.join("\n") : typeof e === "string" ? e : e ? JSON.stringify(e) : "");
+  const e = asText(getPath(j, p.errorField || "error"));
+  if (p.errorFlag && getPath(j, p.errorFlag)) return e || asText(getPath(j, p.textField)) || "The tool reported an error.";
+  return p.errorFlag ? "" : e; // with an error flag, the error field only counts when the flag is set
+}
 
 function parseOutput(p, out) {
-  const text = out.trim();
-  const m = /^json:(.+)$/.exec(p.output || "");
-  if (!m) return text;
-  let j;
-  try { j = JSON.parse(text.slice(text.indexOf("{"))); } catch { return text; }
-  if (j.error) throw new Error(typeof j.error === "string" ? j.error : JSON.stringify(j.error));
-  const v = m[1].split(".").reduce((o, k) => (o == null ? o : o[k]), j);
-  return typeof v === "string" ? v.trim() : text;
+  if (p.output === "text") return { text: out.trim() };
+  const j = parseJson(p, out);
+  if (!j) return { text: out.trim() };
+  const err = toolError(p, j);
+  if (err) throw new Error(err);
+  const text = getPath(j, p.textField);
+  return {
+    text: typeof text === "string" ? text.trim() : "",
+    session: (p.sessionField && String(getPath(j, p.sessionField) || "")) || "",
+    usage: tokens(getPath(j, p.usageField)),
+    skills: p.skillsField ? getPath(j, p.skillsField) : undefined,
+    commands: p.commandsField ? getPath(j, p.commandsField) : undefined,
+  };
 }
 
 // Turns a failed run into a short message: the tool's own error lines, plus sign-in help when it looks signed out.
 function explainFailure(p, r) {
-  let reason = "";
-  try { // tools with JSON output (like agy) put the error in the JSON
-    const out = r.out.trim();
-    const j = JSON.parse(out.slice(out.indexOf("{")));
-    if (j.error) reason = typeof j.error === "string" ? j.error : JSON.stringify(j.error);
-  } catch {}
+  const reason = p.output === "text" ? "" : toolError(p, parseJson(p, r.out));
   const lines = (r.err || r.out).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-    .filter((l) => !/https?:\/\/\S{120,}/.test(l)); // drop long sign-in links
-  const errLines = [...new Set(lines.filter((l) => /^(error|fatal)\b|not supported|not signed|sign in|log ?in|auth/i.test(l)))];
+    .filter((l) => !/https?:\/\/\S{120,}/.test(l)) // drop long sign-in links
+    .filter((l) => !l.startsWith("{")); // and raw JSON events
+  const errLines = [...new Set(lines.filter((l) => /^(error|fatal)\b|not supported|not signed|sign in|log ?in|auth|not found/i.test(l)))];
   const detail = reason || (errLines.length ? errLines.slice(-4) : lines.slice(-8)).join("\n");
   const signedOut = /auth|sign ?in|log ?in|credential|unauthori[sz]ed|401/i.test(reason + "\n" + lines.join("\n"));
   return `${p.name} stopped with an error (code ${r.code}).\n${detail}` + (signedOut ? `\n\nYou may need to sign in. ${p.login}` : "");
 }
 
-async function ask(p, model, messages) {
+// ---------- folders ----------
+
+function realDir(dir) {
+  try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); }
+}
+
+// "" means the empty scratch folder. Anything else must be a full path to a folder that exists.
+function resolveFolder(input) {
+  const s = String(input || "").trim().replace(/^"(.*)"$/, "$1");
+  if (!s) return WORKDIR_REAL;
+  const expanded = s.replace(/^~(?=$|[\\/])/, os.homedir());
+  if (!path.isAbsolute(expanded)) throw new Error(`Use a full path, like ${IS_WIN ? "C:\\Users\\you\\project" : "/home/you/project"}`);
+  if (!fs.existsSync(expanded) || !fs.statSync(expanded).isDirectory()) throw new Error("Folder not found: " + expanded);
+  return realDir(expanded);
+}
+
+const folderInfo = (dir) => ({ ok: true, path: dir, isTemp: dir === WORKDIR_REAL, name: dir === WORKDIR_REAL ? "Empty temp folder" : path.basename(dir) || dir });
+
+// ---------- asking ----------
+
+const MAX_ARG_PROMPT = 30000; // the Windows command line limit is about 32,000 characters
+const label = (m) => `${m.role === "user" ? "User" : m.name ? `Assistant (${m.name})` : "Assistant"}: ${m.content}`;
+
+// The tools answer one prompt at a time. For a new session the earlier messages are sent along.
+// For a resumed session only what it hasn't seen yet is sent (for example, answers from other AIs).
+// maxChars: tools that take the prompt as an argument hit the command line limit,
+// so the oldest messages are left out when needed.
+function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
+  const last = messages[messages.length - 1].content;
+  if (messages.length === 1) return last;
+  let earlier = messages.slice(0, -1).map(label);
+  const make = (cut) => (resumed
+    ? "Other messages in this chat since your last reply"
+    : "This is an ongoing conversation. Earlier messages") +
+    `${cut ? " (the oldest ones are left out)" : ""}:\n\n${earlier.join("\n\n")}\n\nReply to the user's latest message:\n\n${last}`;
+  let cut = false;
+  while (earlier.length && make(cut).length > maxChars) { earlier.shift(); cut = true; }
+  return earlier.length ? make(cut) : last;
+}
+
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "" } = {}) {
+  const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
-  const prompt = buildPrompt(messages, viaArg ? MAX_ARG_PROMPT : Infinity);
+  const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
   if (viaArg && prompt.length > MAX_ARG_PROMPT) {
     return { ok: false, ms: 0, error: `This message is too long for ${p.name} (${prompt.length.toLocaleString("en-US")} characters, the limit is ${MAX_ARG_PROMPT.toLocaleString("en-US")}). Make it shorter or pick another AI.` };
   }
-  const fill = (a) => a.replace("{model}", () => model).replace("{prompt}", () => prompt);
-  const args = [...p.args.map(fill), ...(model ? p.modelArgs.map(fill) : [])];
-  const r = await run(p.command, args, viaArg ? "" : prompt);
+  const fill = (a) => a.replace("{model}", () => model).replace("{prompt}", () => prompt)
+    .replace("{session}", () => session).replace("{name}", () => name);
+  const base = resumed ? p.resumeArgs : [...p.args, ...(name && p.newSessionArgs ? p.newSessionArgs : [])];
+  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : [])];
+  const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd });
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
   if (r.timedOut) return { ok: false, ms: r.ms, error: `No answer after ${Math.round(TIMEOUT_MS / 1000)} seconds.` };
-  if (r.code !== 0) return { ok: false, ms: r.ms, error: explainFailure(p, r) };
-  try { return { ok: true, ms: r.ms, text: parseOutput(p, r.out) }; }
-  catch (e) { return { ok: false, ms: r.ms, error: e.message }; }
+  if (r.code !== 0) {
+    const error = explainFailure(p, r);
+    return { ok: false, ms: r.ms, error, sessionLost: resumed && /session|conversation|thread|not found|no such|unknown id/i.test(error) };
+  }
+  try {
+    const res = parseOutput(p, r.out);
+    if (res.skills) skillCache.set(p.id, { at: Date.now(), skills: res.skills, commands: res.commands || [] });
+    return { ok: true, ms: r.ms, text: res.text, session: res.session || (resumed ? session : ""), usage: res.usage };
+  } catch (e) {
+    return { ok: false, ms: r.ms, error: e.message };
+  }
 }
+
+// ---------- extras: models, plan limits, skills, sessions ----------
 
 // Asks the tool for its model list, for tools that have such a command (set "listModels").
 async function listModels(p) {
-  const r = await run(p.command, p.listModels, "");
+  const r = await run(p.command, p.listModels, { timeout: 60000 });
   if (r.code !== 0) return { ok: false, error: (r.err || r.out || "Could not list models").trim().slice(0, 500) };
   // Lines look like "model-id" or "model-id<tab or 2+ spaces>Label" (agy prints the second form).
   const seen = new Set();
@@ -190,9 +276,118 @@ async function listModels(p) {
   return { ok: true, models: [{ id: "", label: "Default" }, ...models] };
 }
 
+// Runs the tool's own usage command ("usageCommand"). Lines with a percentage become meter rows.
+async function planLimits(p) {
+  const r = await run(p.command, p.usageCommand, { timeout: 60000 });
+  if (r.code !== 0) return { ok: false, error: explainFailure(p, r) };
+  let text = r.out.trim();
+  const m = /^json:(.+)$/.exec(p.usageOutput || "");
+  if (m) { try { text = String(getPath(JSON.parse(text.slice(text.indexOf("{"))), m[1]) || ""); } catch {} }
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.split(/\t+/).map((c) => c.trim()).filter(Boolean);
+    const i = cells.findIndex((c) => /^\d+(\.\d+)?%$/.test(c));
+    if (i < 1) continue;
+    const resets = cells[i + 1] && !/^1970-/.test(cells[i + 1]) ? cells[i + 1] : "";
+    rows.push({ label: cells.slice(0, i).join(" · "), percent: parseFloat(cells[i]), resets });
+  }
+  return { ok: true, text: rows.length ? "" : text, rows, at: Date.now() };
+}
+
+// Skills come from the tool's start-up info ("skillsCommand"). Cached for 10 minutes,
+// and refreshed for free whenever a chat answer carries the same info.
+const skillCache = new Map();
+async function listSkills(p, fresh) {
+  const c = skillCache.get(p.id);
+  if (c && !fresh && Date.now() - c.at < 10 * 60 * 1000) return { ok: true, skills: c.skills, commands: c.commands };
+  const r = await run(p.command, p.skillsCommand, { timeout: 90000 });
+  if (r.code !== 0) return { ok: false, error: explainFailure(p, r) };
+  const j = parseJson({ output: "jsonl" }, r.out) || {};
+  const skills = getPath(j, p.skillsField || "skills") || [];
+  const commands = getPath(j, p.commandsField || "slash_commands") || [];
+  skillCache.set(p.id, { at: Date.now(), skills, commands });
+  return { ok: true, skills, commands };
+}
+
+function readSlice(file, fromEnd, bytes) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(bytes, size);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, fromEnd ? size - len : 0);
+    return buf.toString("utf8");
+  } finally { fs.closeSync(fd); }
+}
+
+const SESSION_READERS = {
+  // Claude Code keeps one .jsonl file per session in ~/.claude/projects/<folder path with symbols as "-">.
+  // Only the start and end of each file are read: the name ("customTitle") or else the first message.
+  "claude-projects": async (p, dir) => {
+    const store = path.join(os.homedir(), ".claude", "projects", dir.replace(/[^A-Za-z0-9]/g, "-"));
+    let files = [];
+    try { files = fs.readdirSync(store).filter((f) => f.endsWith(".jsonl")); } catch { return { scope: "folder", sessions: [] }; }
+    const list = files.map((f) => ({ f, t: fs.statSync(path.join(store, f)).mtimeMs })).sort((a, b) => b.t - a.t).slice(0, 40);
+    const sessions = list.map(({ f, t }) => {
+      const file = path.join(store, f);
+      let title = "";
+      const titles = [...readSlice(file, true, 256 * 1024).matchAll(/"customTitle":"((?:[^"\\]|\\.)*)"/g)];
+      if (titles.length) { try { title = JSON.parse(`"${titles[titles.length - 1][1]}"`); } catch {} }
+      if (!title) {
+        for (const line of readSlice(file, false, 128 * 1024).split("\n")) {
+          if (!line.includes('"type":"user"')) continue;
+          try {
+            const c = JSON.parse(line).message.content;
+            const t2 = (typeof c === "string" ? c : (c.find((x) => x.type === "text") || {}).text || "").trim();
+            if (t2 && !t2.startsWith("<")) { title = t2.slice(0, 80); break; }
+          } catch {}
+        }
+      }
+      return { id: f.slice(0, -6), title: title || "(untitled)", updated: t };
+    });
+    return { scope: "folder", sessions };
+  },
+  // agy lists its saved conversations with "agy conversations list" (all folders).
+  "agy-conversations": async (p) => {
+    const r = await run(p.command, ["conversations", "list"], { timeout: 60000 });
+    if (r.code !== 0) throw new Error(explainFailure(p, r));
+    const sessions = [];
+    for (const line of r.out.split(/\r?\n/)) {
+      const cells = line.trim().split(/\s{2,}/);
+      if (!/^[0-9a-f-]{36}$/i.test(cells[0] || "")) continue;
+      const updated = Date.parse((cells[2] || "").replace(" ", "T"));
+      sessions.push({ id: cells[0], title: cells[4] || "(untitled)", updated: isNaN(updated) ? 0 : updated });
+    }
+    return { scope: "all", sessions };
+  },
+  // Codex keeps an index of named sessions in ~/.codex/session_index.jsonl (all folders).
+  "codex-index": async () => {
+    let lines = [];
+    try { lines = fs.readFileSync(path.join(os.homedir(), ".codex", "session_index.jsonl"), "utf8").split("\n"); } catch {}
+    const byId = new Map();
+    for (const l of lines) { try { const j = JSON.parse(l); if (j.id) byId.set(j.id, { id: j.id, title: j.thread_name || "(untitled)", updated: Date.parse(j.updated_at) || 0 }); } catch {} }
+    return { scope: "all", sessions: [...byId.values()].sort((a, b) => b.updated - a.updated).slice(0, 40) };
+  },
+};
+
+// ---------- usage log (local file, only on this computer) ----------
+
+function logUsage(entry) {
+  fs.mkdir(DATA, { recursive: true }, () => fs.appendFile(USAGE_LOG, JSON.stringify(entry) + "\n", () => {}));
+}
+
+function readUsage(days) {
+  let text = "";
+  try { text = fs.readFileSync(USAGE_LOG, "utf8"); } catch {}
+  const since = Date.now() - days * 864e5;
+  const rows = [];
+  for (const l of text.split("\n")) { try { const r = JSON.parse(l); if (r.t >= since) rows.push(r); } catch {} }
+  return rows.slice(-5000);
+}
+
 // ---------- web server ----------
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon" };
 
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -208,42 +403,90 @@ function readBody(req) {
   });
 }
 
+const SAFE_ID = /^[\w.:\-\/]*$/;
+
 const server = http.createServer(async (req, res) => {
   // Refuse requests from other websites open in your browser.
   const origin = req.headers.origin;
   if (origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: "Forbidden" });
   const url = new URL(req.url, "http://x");
+  const q = (k) => url.searchParams.get(k) || "";
+  const provider = () => {
+    const p = loadProviders()[q("provider")];
+    if (!p) throw Object.assign(new Error("Unknown AI: " + q("provider")), { status: 400 });
+    return p;
+  };
 
   try {
     if (req.method === "GET" && url.pathname === "/api/providers") {
       return send(res, 200, Object.values(loadProviders()).map(publicInfo));
     }
     if (req.method === "GET" && url.pathname === "/api/models") {
-      const p = loadProviders()[url.searchParams.get("provider")];
-      if (!p || !p.listModels) return send(res, 400, { ok: false, error: "This AI has no model list command." });
+      const p = provider();
+      if (!p.listModels) return send(res, 400, { ok: false, error: "This AI has no model list command." });
       return send(res, 200, await listModels(p));
     }
+    if (req.method === "GET" && url.pathname === "/api/limits") {
+      const p = provider();
+      if (!p.usageCommand) return send(res, 200, { ok: false, error: `${p.name} has no usage command.` });
+      return send(res, 200, await planLimits(p));
+    }
+    if (req.method === "GET" && url.pathname === "/api/skills") {
+      const p = provider();
+      if (!p.skillsCommand) return send(res, 200, { ok: false, error: `${p.name} can't list its skills here.` });
+      return send(res, 200, await listSkills(p, q("fresh") === "1"));
+    }
+    if (req.method === "GET" && url.pathname === "/api/folder") {
+      try { return send(res, 200, folderInfo(resolveFolder(q("path")))); }
+      catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+    }
+    if (req.method === "GET" && url.pathname === "/api/sessions") {
+      const p = provider();
+      const reader = SESSION_READERS[p.sessionList];
+      if (!reader) return send(res, 200, { ok: false, error: `${p.name} can't list its sessions here.` });
+      try {
+        const dir = resolveFolder(q("cwd"));
+        return send(res, 200, { ok: true, folder: dir, ...(await reader(p, dir)) });
+      } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+    }
+    if (req.method === "GET" && url.pathname === "/api/usage") {
+      const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
+      return send(res, 200, { ok: true, days, rows: readUsage(days) });
+    }
     if (req.method === "POST" && url.pathname === "/api/ask") {
-      const { provider, model = "", messages } = JSON.parse(await readBody(req));
-      const p = loadProviders()[provider];
-      if (!p) return send(res, 400, { ok: false, error: "Unknown AI: " + provider });
+      const body = JSON.parse(await readBody(req));
+      const { model = "", messages, session = "", cwd = "", name = "", kind = "chat" } = body;
+      const p = loadProviders()[body.provider];
+      if (!p) return send(res, 400, { ok: false, error: "Unknown AI: " + body.provider });
       if (!Array.isArray(messages) || !messages.length || !String(messages[messages.length - 1].content || "").trim()) {
         return send(res, 400, { ok: false, error: "Empty message" });
       }
-      const clean = messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content) }));
-      const safeModel = /^[\w.:\-\/]*$/.test(model) ? model : "";
-      return send(res, 200, await ask(p, safeModel, clean));
+      let dir;
+      try { dir = resolveFolder(cwd); } catch (e) { return send(res, 200, { ok: false, ms: 0, error: e.message }); }
+      const clean = messages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user", content: String(m.content),
+        name: m.role === "assistant" && m.name ? String(m.name).slice(0, 40) : "",
+      }));
+      const opts = {
+        session: SAFE_ID.test(session) && session.length <= 100 ? session : "",
+        cwd: dir,
+        name: String(name).replace(/[\r\n]+/g, " ").trim().slice(0, 80),
+      };
+      const safeModel = SAFE_ID.test(model) ? model : "";
+      const out = await ask(p, safeModel, clean, opts);
+      logUsage({ t: Date.now(), provider: p.id, model: safeModel, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+      return send(res, 200, { ...out, cwd: dir });
     }
     if (req.method === "GET") {
       const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
       const file = path.resolve(PUBLIC, rel);
       if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, { error: "Not found" });
-      res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream" });
-      return res.end(fs.readFileSync(file));
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" });
+      return fs.createReadStream(file).pipe(res);
     }
     send(res, 404, { error: "Not found" });
   } catch (e) {
-    send(res, 500, { ok: false, error: e.message });
+    send(res, e.status || 500, { ok: false, error: e.message });
   }
 });
 
@@ -260,4 +503,10 @@ server.listen(PORT, HOST, () => {
     console.log(`  ${p.name.padEnd(10)} ${where ? "ready  (" + where + ")" : "not found. " + p.login}`);
   }
   console.log("Keep this window open while you use the app. Press Ctrl+C to stop.");
+  if (process.env.OPEN_BROWSER === "1") openBrowser(`http://${HOST}:${PORT}`);
 });
+
+function openBrowser(url) {
+  const [cmd, args] = IS_WIN ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  try { spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => {}).unref(); } catch {}
+}
