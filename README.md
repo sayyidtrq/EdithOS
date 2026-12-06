@@ -75,6 +75,11 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
 - **Chat memory:** the tools answer one message at a time, so the app sends the earlier messages with each
   new one. Very long chats get slower and use more of your limits. Start a new chat when the topic changes.
 
+- **ChatGPT models:** with a ChatGPT sign-in, Codex only allows some models. If "Default" fails with
+  "model is not supported", pick GPT-6 Luna, or change the `model =` line in `%USERPROFILE%\.codex\config.toml`.
+- **Gemini and long chats:** `agy` takes the prompt on the command line, which has a size limit, so in
+  very long chats the oldest messages are left out for Gemini.
+
 ### Windows tips
 - Install and run everything on Windows itself, not inside WSL, so the tools and the app use the same sign-ins.
 - If PowerShell says "running scripts is disabled", use Command Prompt, or run

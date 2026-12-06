@@ -58,8 +58,9 @@ I'll add more requirements later.
   models, logo, color, "good for" note). Field reference is in README.md.
   - Claude: `claude -p --output-format text`, prompt on stdin, models `opus`, `sonnet`, `haiku`.
   - ChatGPT: `codex exec - --skip-git-repo-check --ephemeral --sandbox read-only`, prompt on stdin,
-    models `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna` (from OpenAI's Codex models page, Dec 2026).
-  - Gemini: `agy -p {prompt} --output-format json`, reads `.response`. Antigravity CLI replaced Gemini CLI in June 2026.
+    models `gpt-6-luna`, `gpt-5.6-luna` (the ones a ChatGPT Plus account can use, checked Dec 2026).
+  - Gemini: `agy -p {prompt} --output-format json`, reads `.response`, presets Carbon, Neon, Hydrogen
+    plus the ↻ list. Antigravity CLI replaced Gemini CLI in June 2026.
 - `public/`: `index.html`, `style.css`, `app.js` (plain JS). There's a sidebar with Chat and Compare and
   a saved chat list (in browser localStorage). Chat has provider buttons with logos, a model menu with
   "Other model...", Markdown answers and a Copy button, and you can switch AI mid-chat. Compare has
@@ -72,13 +73,18 @@ I'll add more requirements later.
 - Tested on Linux with **stand-in scripts** instead of the real CLIs: the API endpoints, error messages
   for missing or signed-out tools, path safety, and a headless Chrome run of Chat (including switching AI)
   and Compare. The Windows `.cmd` wrapper parsing was tested against real npm wrapper text.
-- **Not tested yet:** the real CLIs with my real accounts, and running on real Windows.
-  **Do this first.** Install and sign in to each CLI, run `start.bat`, try each AI in Chat and Compare,
-  and fix whatever breaks. These things are most likely to need fixing:
-  - The exact output of `agy` (JSON shape, and the format of `agy models`).
-  - Whether `codex exec` prints anything other than the final answer on stdout.
-  - Whether the Claude Code CLI needs extra flags in a non-git temporary folder.
-  - The model names, which change often. Check the current docs.
+- **Tested on real Windows 11 with the real CLIs (Dec 2026):** `claude` 2.x (.exe), `codex` 0.167 (.exe),
+  `agy` 1.5.25 (.exe). All three answer through the server, with quotes, `&`, `<>`, `%` and line breaks intact.
+  Findings:
+  - `codex exec` prints only the final answer on stdout (the rest goes to stderr). With a ChatGPT
+    account only some models work (here: `gpt-6-luna`, `gpt-5.6-luna`). Codex keeps the list for your
+    account in `~/.codex/models_cache.json`. A `model =` line in `~/.codex/config.toml` that your plan
+    can't use makes "Default" fail.
+  - `claude -p` works in a non-git temp folder without extra flags.
+  - `agy -p --output-format json` returns `{status, response, error, conversation_id, ...}`.
+    `agy models` prints `id<TAB>label` lines on stdout. `agy` can't read the prompt from stdin
+    (`-p -` is taken literally), so long chats are trimmed to fit the command line limit.
+  - When `agy` is signed out it waits 60 seconds for a browser sign-in, then fails with a JSON error.
 
 ## Ideas for next steps (ask me before starting big ones)
 
