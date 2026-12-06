@@ -31,6 +31,7 @@ let providers = [];
 const byId = {};
 let current = store.get("provider", null);   // AI used in chat
 const modelChoice = store.get("models", {}); // provider id -> model id
+const effortChoice = store.get("efforts", {}); // provider id -> effort ("" = the tool's own setting)
 let chats = store.get("chats", []);          // [{id, title, at, cwd, sessions: {pid: {id, seen, name}}, messages}]
 let activeChat = null;
 let recentFolders = store.get("recentFolders", []);
@@ -79,6 +80,9 @@ function modelLabel(p, id) {
   return m ? m.label : id || "Default";
 }
 const modelOf = (p) => modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
+const effortOf = (p) => ((p.efforts || []).includes(effortChoice[p.id]) ? effortChoice[p.id] : "");
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const modelText = (p, model, effort) => modelLabel(p, model) + (effort ? ` · ${cap(effort)}` : "");
 
 let toastTimer;
 function toast(msg) {
@@ -204,9 +208,23 @@ function setModel(p, id) {
   renderModels(); renderCompare(); renderChat();
 }
 
+function fillEffortSelect(sel, p) {
+  sel.innerHTML = "";
+  sel.add(new Option("Default effort", "", false, !effortOf(p)));
+  for (const e of p.efforts || []) sel.add(new Option(`${cap(e)} effort`, e, false, e === effortOf(p)));
+  sel.hidden = !(p.efforts || []).length;
+  sel.onchange = () => setEffort(p, sel.value);
+}
+
+function setEffort(p, e) {
+  effortChoice[p.id] = e; store.set("efforts", effortChoice);
+  renderModels(); renderCompare(); renderChat();
+}
+
 function renderModels() {
   const p = byId[current]; if (!p) return;
   fillModelSelect($("#modelSel"), p);
+  fillEffortSelect($("#effortSel"), p);
   $("#refreshModels").hidden = !p.canListModels;
 }
 
@@ -337,7 +355,7 @@ function renderStart(box) {
     top.insertAdjacentHTML("beforeend", `<div><div class="nm">${esc(p.name)}</div><div class="co">${esc(p.company || "")}</div></div>`);
     card.append(top);
     card.insertAdjacentHTML("beforeend", `<div class="gf">${esc(p.goodFor || "")}</div>
-      <div class="ft"><span class="light ${p.installed ? "done" : "idle"}" style="--pc:${esc(p.color)}"></span>${p.installed ? esc(modelLabel(p, modelOf(p))) : "Not installed"}</div>`);
+      <div class="ft"><span class="light ${p.installed ? "done" : "idle"}" style="--pc:${esc(p.color)}"></span>${p.installed ? esc(modelText(p, modelOf(p), effortOf(p))) : "Not installed"}</div>`);
     card.onclick = () => { setCurrent(p.id); $("#chatInput").focus(); };
     if (!p.installed) card.title = p.login;
     grid.appendChild(card);
@@ -365,10 +383,10 @@ function renderChat() {
   box.scrollTop = box.scrollHeight;
 }
 
-function whoEl(p, model) {
+function whoEl(p, model, effort) {
   const who = document.createElement("div"); who.className = "who";
   who.append(logo(p));
-  who.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, model))}</span>`);
+  who.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelText(p, model, effort))}</span>`);
   return who;
 }
 
@@ -382,7 +400,8 @@ function messageEl(m) {
   }
   const p = byId[m.provider] || { name: m.provider, color: "#888" };
   el.className = "msg ai" + (m.error ? " err" : "");
-  el.append(whoEl(p, m.model));
+  el.append(whoEl(p, m.model, m.effort));
+  if (m.fromSession) el.querySelector(".m").textContent = "Earlier, in the session";
   const body = document.createElement("div"); body.className = "body md";
   if (m.error) body.textContent = m.content; else body.innerHTML = md(m.content);
   el.append(body);
@@ -399,7 +418,7 @@ function messageEl(m) {
 function runningEl(pending) {
   const p = byId[pending.provider];
   const el = document.createElement("div"); el.className = "msg ai";
-  el.append(whoEl(p, pending.model));
+  el.append(whoEl(p, pending.model, pending.effort));
   el.insertAdjacentHTML("beforeend", `<div class="running">${liveLight(p, pending.start)}</div>`);
   tick();
   return el;
@@ -413,15 +432,15 @@ function wire(p, list) {
   }));
 }
 
-async function askInChat(chat, p, model) {
+async function askInChat(chat, p, model, effort) {
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
-    const res = await post("/api/ask", { provider: p.id, model, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" });
+    const res = await post("/api/ask", { provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" });
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
   }
   const name = p.canName ? chat.title : "";
-  const res = await post("/api/ask", { provider: p.id, model, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" });
+  const res = await post("/api/ask", { provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" });
   return { res, name };
 }
 
@@ -430,14 +449,14 @@ async function sendChat(text) {
   const chat = activeChat;
   if (!p || chat.pending || !text.trim()) return;
   if (!chats.includes(chat)) { chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat); }
-  const model = modelOf(p);
+  const model = modelOf(p), effort = effortOf(p);
   chat.messages.push({ role: "user", content: text });
-  chat.pending = { provider: p.id, model, start: Date.now() };
+  chat.pending = { provider: p.id, model, effort, start: Date.now() };
   saveChats(); renderChatList(); renderChat();
 
-  const { res, name } = await askInChat(chat, p, model);
+  const { res, name } = await askInChat(chat, p, model, effort);
   delete chat.pending;
-  chat.messages.push({ role: "assistant", provider: p.id, model, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
+  chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
   chats = [chat, ...chats.filter((c) => c !== chat)];
@@ -450,6 +469,7 @@ async function sendChat(text) {
 const COMMANDS = [
   { c: "/ai", a: "name", d: "Switch AI", arg: true },
   { c: "/model", a: "name", d: "Pick a model for this AI", arg: true },
+  { c: "/effort", a: "level", d: "How hard this AI thinks", arg: true },
   { c: "/folder", a: "path", d: "Set the folder this chat works in", arg: true },
   { c: "/new", d: "Start a new chat" },
   { c: "/compare", a: "prompt", d: "Send one prompt to every AI", arg: true },
@@ -519,6 +539,13 @@ function buildSlash(v) {
     }
     return items;
   }
+  if (cmd === "/effort" && p) {
+    if (!(p.efforts || []).length) return [{ group: "Effort", c: `${p.name} has no effort setting here`, d: "", pick: () => {} }];
+    return ["", ...p.efforts].filter((e) => (e || "default").includes(arg.trim().toLowerCase())).map((e) => ({
+      group: `${p.name} effort`, c: e ? cap(e) : "Default", d: e === effortOf(p) ? "In use" : e ? "" : "The tool's own setting",
+      pick: () => { input.value = ""; afterInput(); setEffort(p, e); toast(`${p.name}: ${e ? cap(e) : "default"} effort`); },
+    }));
+  }
   if (cmd === "/folder") {
     const f = arg.trim();
     const items = [{ group: "Folder", c: "Empty temp folder", d: activeChat.cwd ? "" : "In use", pick: () => { input.value = ""; afterInput(); setFolder(activeChat, ""); } }];
@@ -574,6 +601,13 @@ function runCommand(cmd, arg) {
       else { input.value = "/model "; afterInput(); }
       return true;
     }
+    case "/effort": {
+      const p = byId[current];
+      const e = arg.toLowerCase() === "default" ? "" : arg.toLowerCase();
+      if (p && (e === "" ? arg : (p.efforts || []).includes(e))) { setEffort(p, e); toast(`${p.name}: ${e ? cap(e) : "default"} effort`); }
+      else { input.value = "/effort "; afterInput(); }
+      return true;
+    }
     case "/folder": if (arg) setFolder(activeChat, arg).then((e) => e && toast(e)); else openFolderDialog(); return true;
     case "/new": newChat(); return true;
     case "/compare": showView("compare"); $("#cmpInput").value = arg; if (arg) $("#cmpForm").requestSubmit(); else $("#cmpInput").focus(); return true;
@@ -603,7 +637,7 @@ input.addEventListener("keydown", (e) => {
     const [cmd, ...rest] = v.split(/\s+/);
     const known = COMMANDS.some((c) => c.c === cmd.toLowerCase());
     // A typed command with its argument runs directly; otherwise Enter picks the highlighted option.
-    if (open && !(known && rest.length && !["/model", "/folder", "/ai", "/skills"].includes(cmd.toLowerCase()))) { slashItems[slashIndex].pick(); return; }
+    if (open && !(known && rest.length && !["/model", "/effort", "/folder", "/ai", "/skills"].includes(cmd.toLowerCase()))) { slashItems[slashIndex].pick(); return; }
     $("#chatForm").requestSubmit();
   }
 });
@@ -637,16 +671,21 @@ function renderCompare() {
     const sel = document.createElement("select"); sel.className = "select sm"; sel.setAttribute("aria-label", `${p.name} model`);
     fillModelSelect(sel, p);
     card.append(sel);
+    if ((p.efforts || []).length) {
+      const es = document.createElement("select"); es.className = "select sm"; es.setAttribute("aria-label", `${p.name} effort`);
+      fillEffortSelect(es, p);
+      card.append(es);
+    }
     card.title = p.installed ? p.goodFor || "" : `Not installed. ${p.login}`;
     box.appendChild(card);
   }
 }
 
-function colEl(p, model, start) {
+function colEl(p, model, effort, start) {
   const col = document.createElement("div"); col.className = "col";
   const head = document.createElement("div"); head.className = "head";
   head.append(logo(p, "md"));
-  head.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelLabel(p, model))}</span>`);
+  head.insertAdjacentHTML("beforeend", `<span>${esc(p.name)}</span><span class="m">${esc(modelText(p, model, effort))}</span>`);
   const body = document.createElement("div"); body.className = "body";
   body.innerHTML = `<span class="wait">Waiting for ${esc(p.name)}</span>`;
   const foot = document.createElement("div"); foot.className = "foot";
@@ -666,9 +705,9 @@ $("#cmpForm").onsubmit = async (e) => {
   const results = [];
   tick();
   await Promise.all(picked.map(async (p) => {
-    const model = modelOf(p);
-    const ui = colEl(p, model, start); grid.appendChild(ui.col);
-    const res = await post("/api/ask", { provider: p.id, model, messages: [{ role: "user", content: prompt }], kind: "compare" });
+    const model = modelOf(p), effort = effortOf(p);
+    const ui = colEl(p, model, effort, start); grid.appendChild(ui.col);
+    const res = await post("/api/ask", { provider: p.id, model, effort, messages: [{ role: "user", content: prompt }], kind: "compare" });
     const text = res.ok ? res.text || "(empty answer)" : res.error;
     ui.body.className = "body" + (res.ok ? " md" : " err");
     if (res.ok) ui.body.innerHTML = md(text); else ui.body.textContent = text;
@@ -681,7 +720,7 @@ $("#cmpForm").onsubmit = async (e) => {
       cont.title = `Open a chat with ${p.name} that starts from this answer`;
       cont.onclick = () => {
         const chat = { ...draft(), cwd: "", title: prompt.replace(/\s+/g, " ").slice(0, 60) };
-        chat.messages = [{ role: "user", content: prompt }, { role: "assistant", provider: p.id, model, content: text, ms: res.ms, tokens: res.usage || null }];
+        chat.messages = [{ role: "user", content: prompt }, { role: "assistant", provider: p.id, model, effort, content: text, ms: res.ms, tokens: res.usage || null }];
         if (res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: 2, name: "" };
         chats.unshift(chat); activeChat = chat; saveChats();
         setCurrent(p.id); renderChatList(); showView("chat");
@@ -743,10 +782,21 @@ async function loadSessions() {
     }
     if (p.canResume) {
       const b = document.createElement("button"); b.className = "btn"; b.textContent = "Continue here";
-      b.onclick = () => {
-        const chat = { ...draft(), title: s.title.slice(0, 60), cwd: isTemp ? "" : r.folder };
-        chat.sessions[p.id] = { id: s.id, seen: 0, name: s.title.slice(0, 60) };
-        chat.messages = [{ role: "note", content: `Continuing ${p.name} session "${s.title.slice(0, 60)}". Earlier messages stay in ${p.name}` }];
+      b.onclick = async () => {
+        const cwd = isTemp ? "" : r.folder;
+        const title = s.title.slice(0, 60);
+        const chat = { ...draft(), title, cwd };
+        const where = `${p.name} command line tool (${p.command})`;
+        let msgs = [];
+        if (p.canLoadHistory) {
+          b.disabled = true; b.textContent = "Loading";
+          const h = await api(`/api/history?provider=${p.id}&session=${encodeURIComponent(s.id)}&cwd=${encodeURIComponent(cwd)}`);
+          if (h.ok) msgs = h.messages.map((m) => ({ ...m, provider: p.id, fromSession: true }));
+        }
+        chat.messages = msgs.length
+          ? [{ role: "note", content: `Last ${msgs.length} messages of the ${where} session "${title}"` }, ...msgs, { role: "note", content: "New messages continue the same session" }]
+          : [{ role: "note", content: `Continuing the ${where} session "${title}". Its earlier messages are kept by that tool, not shown here` }];
+        chat.sessions[p.id] = { id: s.id, seen: chat.messages.length, name: title };
         chats.unshift(chat); activeChat = chat; saveChats();
         setCurrent(p.id); renderChatList(); showView("chat");
       };
@@ -894,6 +944,9 @@ async function showLimit(p, body, fresh) {
     if (saved && p.canListModels) p.models = saved;
     byId[p.id] = p;
   }
+  // Old saved short names now have versioned entries in the menu.
+  const renamed = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
+  if (byId.claude && renamed[modelChoice.claude]) { modelChoice.claude = renamed[modelChoice.claude]; store.set("models", modelChoice); }
   chats = chats.filter((c) => c && Array.isArray(c.messages)).map((c) => ({ sessions: {}, cwd: "", ...c }));
   if (!byId[current]) current = (providers.find((p) => p.installed) || providers[0] || {}).id;
   activeChat = draft();
