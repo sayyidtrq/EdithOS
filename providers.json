@@ -1,0 +1,64 @@
+{
+  "_help": "Each entry is one AI. To add a new one, copy an entry, change the values and restart the app. See README for what each field means.",
+  "providers": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "company": "Anthropic",
+      "goodFor": "Mentor, architect, planner",
+      "color": "#D97757",
+      "logo": "logos/claude.svg",
+      "command": "claude",
+      "args": ["-p", "--output-format", "text"],
+      "modelArgs": ["--model", "{model}"],
+      "promptVia": "stdin",
+      "output": "text",
+      "models": [
+        { "id": "opus", "label": "Opus" },
+        { "id": "sonnet", "label": "Sonnet" },
+        { "id": "haiku", "label": "Haiku" },
+        { "id": "", "label": "Default" }
+      ],
+      "login": "Run: claude   then sign in with your Claude account"
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "company": "OpenAI",
+      "goodFor": "Code, plugins, automation, testing",
+      "color": "#10A37F",
+      "logo": "logos/chatgpt.svg",
+      "command": "codex",
+      "args": ["exec", "-", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"],
+      "modelArgs": ["-m", "{model}"],
+      "promptVia": "stdin",
+      "output": "text",
+      "models": [
+        { "id": "", "label": "Default" },
+        { "id": "gpt-6.2-astra", "label": "GPT-6.2 Astra" },
+        { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol" },
+        { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra" },
+        { "id": "gpt-6-luna", "label": "GPT-6 Luna" }
+      ],
+      "login": "Run: codex login   then choose Sign in with ChatGPT"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "company": "Google",
+      "goodFor": "Personal assistant, Google apps",
+      "color": "#4285F4",
+      "logo": "logos/gemini.svg",
+      "command": "agy",
+      "args": ["-p", "{prompt}", "--output-format", "json"],
+      "modelArgs": ["--model", "{model}"],
+      "promptVia": "arg",
+      "output": "json:response",
+      "models": [
+        { "id": "", "label": "Default" }
+      ],
+      "listModels": ["models"],
+      "login": "Run: agy   then sign in with the Google account that has your subscription"
+    }
+  ]
+}

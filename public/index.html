@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Orchestrator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%232f5d50'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><span class="brand-dot"></span>AI Orchestrator</div>
+  <nav>
+    <button class="nav on" data-view="chat">Chat</button>
+    <button class="nav" data-view="compare">Compare</button>
+  </nav>
+  <button id="newChat" class="new">+ New chat</button>
+  <div class="side-label">Chats</div>
+  <ul id="chatList"></ul>
+  <div class="side-foot">Saved in this browser only</div>
+</aside>
+
+<main>
+  <!-- CHAT -->
+  <section id="view-chat" class="view on">
+    <div class="topbar">
+      <div id="pickers" class="pickers"></div>
+      <div class="model-wrap">
+        <label for="modelSel">Model</label>
+        <select id="modelSel"></select>
+        <button id="refreshModels" class="icon" title="Get the model list from the tool">↻</button>
+      </div>
+    </div>
+    <div id="messages" class="messages"></div>
+    <form id="chatForm" class="composer">
+      <textarea id="chatInput" rows="1" placeholder="Message Claude..."></textarea>
+      <button type="submit" id="chatSend" class="primary">Send</button>
+    </form>
+    <div class="hint">Enter to send, Shift + Enter for a new line. You can switch AI in the middle of a chat, and it sees the earlier messages.</div>
+  </section>
+
+  <!-- COMPARE -->
+  <section id="view-compare" class="view">
+    <div class="compare-head">
+      <h2>Compare</h2>
+      <p>Send one prompt to every AI you pick and see the answers side by side.</p>
+    </div>
+    <div id="cmpPick" class="cmp-pick"></div>
+    <form id="cmpForm" class="composer">
+      <textarea id="cmpInput" rows="3" placeholder="Ask all of them..."></textarea>
+      <button type="submit" id="cmpSend" class="primary">Send to all</button>
+    </form>
+    <div id="cmpGrid" class="cmp-grid"></div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
