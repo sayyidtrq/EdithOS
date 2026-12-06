@@ -500,6 +500,184 @@ function readUsage(days) {
   return rows.slice(-5000);
 }
 
+// ---------- projects and files ----------
+// A project is a folder on this computer that you added in the app. The app can list, read and write
+// files inside project folders (and the temp folder) and nowhere else. It never deletes anything.
+
+const PROJECTS = path.join(DATA, "projects.json");
+const MAX_TEXT = 2 * 1024 * 1024;
+const RAW_TYPES = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".pdf": "application/pdf",
+};
+// Opening these with their default app would run them, so the app only shows them in the file manager.
+const RUNNABLE = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|scr|lnk|url|reg|cpl|jar|appref-ms|sh|app|command)$/i;
+
+const httpErr = (status, message) => Object.assign(new Error(message), { status });
+const samePath = (a, b) => (IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+function loadProjects() {
+  try { return JSON.parse(fs.readFileSync(PROJECTS, "utf8")).filter((p) => p && p.id && p.path); } catch { return []; }
+}
+function saveProjects(list) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(PROJECTS, JSON.stringify(list, null, 2));
+}
+const roots = () => [{ id: "temp", name: "Temp folder", path: WORKDIR_REAL, temp: true }, ...loadProjects()];
+function rootOf(id) {
+  const r = roots().find((x) => x.id === id);
+  if (!r) throw httpErr(404, "Unknown project.");
+  if (!fs.existsSync(r.path)) throw httpErr(404, `The folder ${r.path} is gone. Remove the project or put the folder back.`);
+  return { ...r, base: realDir(r.path) };
+}
+
+// Resolve a path inside a project. Refuses anything that leaves the folder, also through links.
+function inside(root, rel, { mustExist = true } = {}) {
+  const base = root.base;
+  const within = (p) => samePath(p, base) || (IS_WIN ? p.toLowerCase() : p).startsWith((IS_WIN ? base.toLowerCase() : base).replace(/[\\/]?$/, path.sep));
+  const target = path.resolve(base, String(rel || "").replace(/^[\\/]+/, ""));
+  if (!within(target)) throw httpErr(400, "That path is outside the project.");
+  if (fs.existsSync(target)) {
+    const real = fs.realpathSync.native(target);
+    if (!within(real)) throw httpErr(400, "That path links outside the project.");
+    return real;
+  }
+  if (mustExist) throw httpErr(404, "Not found: " + rel);
+  const parent = path.dirname(target);
+  if (!fs.existsSync(parent)) throw httpErr(400, "The folder for it doesn't exist.");
+  const realParent = fs.realpathSync.native(parent);
+  if (!within(realParent)) throw httpErr(400, "That path links outside the project.");
+  return path.join(realParent, path.basename(target));
+}
+const relOf = (root, abs) => path.relative(root.base, abs).split(path.sep).join("/");
+const checkName = (name) => {
+  const n = String(name || "").trim();
+  if (!n || /[<>:"|?*\x00-\x1f]/.test(n) || /(^|[\\/])\.\.?([\\/]|$)/.test(n)) throw httpErr(400, "Pick a different name. Avoid < > : \" | ? * and . or .. as names");
+  return n;
+};
+
+function listDir(root, rel) {
+  const dir = inside(root, rel);
+  if (!fs.statSync(dir).isDirectory()) throw httpErr(400, "Not a folder.");
+  const out = [];
+  for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (d.name === ".git") continue;
+    let st = null;
+    try { st = fs.statSync(path.join(dir, d.name)); } catch { continue; } // broken link
+    out.push({ name: d.name, dir: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, mtime: st.mtimeMs });
+    if (out.length >= 3000) break;
+  }
+  out.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  return { ok: true, path: relOf(root, dir), abs: dir, entries: out };
+}
+
+function readText(root, rel) {
+  const file = inside(root, rel);
+  const st = fs.statSync(file);
+  if (st.isDirectory()) throw httpErr(400, "That is a folder.");
+  const ext = path.extname(file).toLowerCase();
+  const info = { ok: true, path: relOf(root, file), abs: file, size: st.size, mtime: st.mtimeMs, media: RAW_TYPES[ext] || "" };
+  if (st.size > MAX_TEXT) return { ...info, tooBig: true };
+  const buf = fs.readFileSync(file);
+  if (buf.subarray(0, 8000).includes(0) || (info.media && ext !== ".svg")) return { ...info, binary: true };
+  return { ...info, text: buf.toString("utf8") };
+}
+
+function writeText(root, { path: rel, content, mtime }) {
+  if (typeof content !== "string") throw httpErr(400, "Nothing to save.");
+  const file = inside(root, rel, { mustExist: false });
+  if (fs.existsSync(file)) {
+    const st = fs.statSync(file);
+    if (st.isDirectory()) throw httpErr(400, "That is a folder.");
+    // Saved over by something else (an AI, your editor) since you opened it: don't overwrite blindly.
+    if (mtime && Math.abs(st.mtimeMs - Number(mtime)) > 1) throw httpErr(409, "The file changed on disk since you opened it. Reload it, or save again to overwrite.");
+  }
+  fs.writeFileSync(file, content);
+  return { ok: true, path: relOf(root, file), mtime: fs.statSync(file).mtimeMs };
+}
+
+function createEntry(root, { path: rel, dir }) {
+  checkName(path.basename(String(rel || "")));
+  const target = inside(root, rel, { mustExist: false });
+  if (fs.existsSync(target)) throw httpErr(409, "Something with that name is already there.");
+  if (dir) fs.mkdirSync(target); else fs.writeFileSync(target, "", { flag: "wx" });
+  return { ok: true, path: relOf(root, target) };
+}
+
+function renameEntry(root, { from, to }) {
+  const src = inside(root, from);
+  if (samePath(src, root.base)) throw httpErr(400, "Rename the project folder outside the app.");
+  const name = checkName(to);
+  if (/[\\/]/.test(name)) throw httpErr(400, "Give only the new name, without folders.");
+  const dst = inside(root, path.join(relOf(root, path.dirname(src)), name), { mustExist: false });
+  if (fs.existsSync(dst) && !samePath(src, dst)) throw httpErr(409, "Something with that name is already there.");
+  fs.renameSync(src, dst);
+  return { ok: true, path: relOf(root, dst) };
+}
+
+function codeExe() {
+  const bin = findBin("code");
+  if (!bin) return null;
+  if (IS_WIN) { const exe = path.join(path.dirname(path.dirname(bin)), "Code.exe"); return fs.existsSync(exe) ? exe : null; }
+  return bin;
+}
+
+// how: "reveal" (show it in the file manager), "open" (default app; folders open in the file manager), "code" (VS Code).
+function openEntry(root, { path: rel, how }) {
+  const target = inside(root, rel);
+  const isDir = fs.statSync(target).isDirectory();
+  let cmd, args, verbatim = false;
+  if (how === "code") {
+    cmd = codeExe();
+    if (!cmd) throw httpErr(400, "VS Code isn't installed, or its \"code\" command isn't on the PATH.");
+    args = [target];
+  } else if (how === "open" && !isDir && RUNNABLE.test(target)) {
+    throw httpErr(400, "The app doesn't run programs or scripts. Use \"Show in folder\" instead.");
+  } else if (IS_WIN) {
+    cmd = "explorer.exe"; verbatim = true;
+    args = [how === "reveal" && !isDir ? `/select,"${target}"` : `"${target}"`];
+  } else if (process.platform === "darwin") {
+    cmd = "open"; args = how === "reveal" && !isDir ? ["-R", target] : [target];
+  } else {
+    cmd = "xdg-open"; args = [how === "reveal" && !isDir ? path.dirname(target) : target];
+  }
+  spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: false, windowsVerbatimArguments: verbatim }).on("error", () => {}).unref();
+  return { ok: true };
+}
+
+// Which project holds this absolute path (or file:/// link)? Used to open links in answers.
+function locate(input) {
+  let s = String(input || "").trim();
+  if (/^file:/i.test(s)) { try { s = decodeURIComponent(new URL(s).pathname); } catch { return { ok: false }; } if (IS_WIN) s = s.replace(/^\/([a-z]:)/i, "$1"); }
+  if (!path.isAbsolute(s) || !fs.existsSync(s)) return { ok: false, error: "File not found." };
+  const real = fs.realpathSync.native(s);
+  const hits = roots().map((r) => ({ ...r, base: realDir(r.path) })).filter((r) => fs.existsSync(r.path))
+    .filter((r) => { const rel = path.relative(r.base, real); return !rel.startsWith("..") && !path.isAbsolute(rel); })
+    .sort((a, b) => b.base.length - a.base.length);
+  if (!hits.length) return { ok: false, error: "That file is outside your projects. Add its folder as a project to open it here." };
+  return { ok: true, root: hits[0].id, path: relOf(hits[0], real), dir: fs.statSync(real).isDirectory() };
+}
+
+// Images, video, audio and PDFs for the preview. Sandboxed so an SVG can't run scripts on this page's origin.
+function sendRaw(req, res, root, rel) {
+  const file = inside(root, rel);
+  const type = RAW_TYPES[path.extname(file).toLowerCase()];
+  if (!type || fs.statSync(file).isDirectory()) return send(res, 415, { ok: false, error: "No preview for this kind of file." });
+  const size = fs.statSync(file).size;
+  const head = { "Content-Type": type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'", "Cache-Control": "no-cache", "Accept-Ranges": "bytes" };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : size - Number(m[2]);
+    let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    start = Math.max(0, start);
+    if (start > end || start >= size) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...head, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...head, "Content-Length": size });
+  fs.createReadStream(file).pipe(res);
+}
+
 // ---------- web server ----------
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon" };
@@ -524,6 +702,8 @@ const server = http.createServer(async (req, res) => {
   // Refuse requests from other websites open in your browser.
   const origin = req.headers.origin;
   if (origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: "Forbidden" });
+  // And requests to another name that points at this computer (DNS rebinding).
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return send(res, 403, { error: "Forbidden" });
   const url = new URL(req.url, "http://x");
   const q = (k) => url.searchParams.get(k) || "";
   const provider = () => {
@@ -575,6 +755,39 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/usage") {
       const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
       return send(res, 200, { ok: true, days, rows: readUsage(days) });
+    }
+    if (req.method === "GET" && url.pathname === "/api/projects") {
+      return send(res, 200, { ok: true, projects: roots().map((r) => ({ id: r.id, name: r.name, path: r.path, temp: !!r.temp, exists: fs.existsSync(r.path) })), canCode: !!codeExe() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/fs/list") return send(res, 200, listDir(rootOf(q("root")), q("path")));
+    if (req.method === "GET" && url.pathname === "/api/fs/read") return send(res, 200, readText(rootOf(q("root")), q("path")));
+    if (req.method === "GET" && url.pathname === "/api/fs/raw") return sendRaw(req, res, rootOf(q("root")), q("path"));
+    if (req.method === "GET" && url.pathname === "/api/fs/locate") return send(res, 200, locate(q("path")));
+    if (url.pathname.startsWith("/api/projects") || url.pathname.startsWith("/api/fs/")) {
+      if (req.method !== "POST") return send(res, 404, { error: "Not found" });
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const body = JSON.parse(await readBody(req) || "{}");
+      switch (url.pathname) {
+        case "/api/projects": {
+          let dir;
+          try { dir = resolveFolder(body.path); } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+          if (samePath(dir, WORKDIR_REAL)) return send(res, 200, { ok: false, error: "Give the full path of a folder." });
+          const list = loadProjects();
+          const found = list.find((p) => samePath(realDir(p.path), dir));
+          if (found) return send(res, 200, { ok: true, project: found, existed: true });
+          const project = { id: Math.random().toString(36).slice(2, 10), name: String(body.name || "").trim().slice(0, 60) || path.basename(dir) || dir, path: dir };
+          saveProjects([...list, project]);
+          return send(res, 200, { ok: true, project });
+        }
+        case "/api/projects/remove":
+          saveProjects(loadProjects().filter((p) => p.id !== body.id));
+          return send(res, 200, { ok: true });
+        case "/api/fs/write": return send(res, 200, writeText(rootOf(body.root), body));
+        case "/api/fs/new": return send(res, 200, createEntry(rootOf(body.root), body));
+        case "/api/fs/rename": return send(res, 200, renameEntry(rootOf(body.root), body));
+        case "/api/fs/open": return send(res, 200, openEntry(rootOf(body.root), body));
+      }
+      return send(res, 404, { error: "Not found" });
     }
     if (req.method === "POST" && url.pathname === "/api/ask") {
       const body = JSON.parse(await readBody(req));

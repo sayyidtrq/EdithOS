@@ -11,6 +11,12 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   click one to copy the terminal command that continues it. The Sessions page lists the sessions you
   already have (Claude per folder, Gemini and ChatGPT for all folders) so you can continue them here.
 - **Folders:** each chat can work in a folder you pick (the folder button, top right), or in an empty temp folder.
+- **Projects:** add any folder on your computer as a project. Browse its files, open and edit text files
+  (Ctrl+S saves to the file on disk), preview images, video, audio and PDFs, make new files and folders,
+  rename them, open the folder in File Explorer or VS Code, and start a chat that works in it.
+  Nothing is copied: the app works on the folder itself, so files an AI changes show up within a few seconds,
+  and links to local files in answers open here. The temp folder the AIs use by default is there too.
+  The app never deletes files; do that in File Explorer.
 - **Usage:** answers per day and per AI, average time, tokens, and your plan limits where the tool can show them.
 - **Slash commands:** type `/` in the chat box.
 
@@ -132,6 +138,11 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   read your files, and each tool uses its own permission settings: Codex stays read-only, Claude follows your
   Claude Code permission settings (anything that would need your approval is refused), and Gemini's default
   "auto" mode can edit files.
+- **Projects and safety:** the app only reads and writes files inside the project folders you added (listed in
+  `data/projects.json`) and the temp folder. Paths that leave a project, also through links, are refused.
+  It won't open programs or scripts with their default app (only "Show in folder"). If a file changed on disk
+  since you opened it, saving asks before overwriting it. Requests that don't come from this page, or that
+  reach the app under another host name, are refused.
 - **Usage log:** every answer adds one line (time, AI, model, seconds, tokens) to `data/usage.jsonl` on this
   computer. Your prompts and answers are not stored there. Delete the file to clear it.
 
