@@ -154,16 +154,26 @@
         <p>Answers from this app, logged on this computer</p>
       </div>
       <span class="grow"></span>
-      <select id="usageDays" class="select" aria-label="Period">
-        <option value="7">Last 7 days</option>
-        <option value="14" selected>Last 14 days</option>
-        <option value="30">Last 30 days</option>
-      </select>
+      <div id="usageDays" class="seg" role="radiogroup" aria-label="Period">
+        <button data-days="7" role="radio">7 days</button>
+        <button data-days="14" role="radio">14 days</button>
+        <button data-days="30" role="radio">30 days</button>
+        <button data-days="90" role="radio">90 days</button>
+      </div>
     </header>
     <div id="usageStats" class="stats"></div>
     <div class="usage-main">
       <div class="card chart-card">
-        <div class="card-head"><span>Answers per day</span><span id="chartLegend" class="legend"></span></div>
+        <div class="card-head">
+          <span id="chartTitle">Answers per day</span>
+          <span class="grow"></span>
+          <div id="usageMetric" class="seg sm" role="radiogroup" aria-label="Show">
+            <button data-metric="answers" role="radio">Answers</button>
+            <button data-metric="tokens" role="radio">Tokens</button>
+            <button data-metric="time" role="radio">Time</button>
+          </div>
+        </div>
+        <div id="chartLegend" class="legend"></div>
         <div id="usageChart" class="chart"></div>
       </div>
       <div class="card">
@@ -171,10 +181,19 @@
         <ul id="usageByAi" class="rank"></ul>
       </div>
     </div>
-    <h2 class="section-title">Plan limits</h2>
+    <div class="usage-split">
+      <div class="card">
+        <div class="card-head"><span>By model</span></div>
+        <div class="table-wrap"><table id="usageModels" class="tbl"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Recent answers</span></div>
+        <ul id="usageRecent" class="recent-list"></ul>
+      </div>
+    </div>
+    <h2 class="section-title">Plan limits <span class="muted">· what's left on each subscription</span></h2>
     <div id="limits" class="limits"></div>
-  </section>
-</main>
+  </section></main>
 
 <div id="sideResize" class="side-resize" hidden role="separator" aria-label="Resize the side chat"></div>
 <aside id="sidePane" class="side-pane" hidden aria-label="Side chat">

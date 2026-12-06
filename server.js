@@ -376,15 +376,26 @@ async function planLimits(p) {
   let text = r.out.trim();
   const m = /^json:(.+)$/.exec(p.usageOutput || "");
   if (m) { try { text = String(getPath(JSON.parse(text.slice(text.indexOf("{"))), m[1]) || ""); } catch {} }
-  const rows = [];
+  // Every row says how much is LEFT (percent) and when it resets.
+  // agy prints a table: "Gemini Models<TAB>Weekly Limit Remaining<TAB>94%<TAB>2026-12-13T08:45:36Z".
+  // Claude prints sentences: "Current week (all models): 65% used · resets Dec 8, 1am (Asia/Jakarta)".
+  const rows = [], notes = [];
   for (const line of text.split(/\r?\n/)) {
     const cells = line.split(/\t+/).map((c) => c.trim()).filter(Boolean);
     const i = cells.findIndex((c) => /^\d+(\.\d+)?%$/.test(c));
-    if (i < 1) continue;
-    const resets = cells[i + 1] && !/^1970-/.test(cells[i + 1]) ? cells[i + 1] : "";
-    rows.push({ label: cells.slice(0, i).join(" · "), percent: parseFloat(cells[i]), resets });
+    if (i >= 1) {
+      const resets = cells[i + 1] && !/^1970-/.test(cells[i + 1]) ? cells[i + 1] : "";
+      const label = cells.slice(0, i).join(" · ").replace(/\s*Remaining$/i, "");
+      rows.push({ label, percent: parseFloat(cells[i]), resets });
+      continue;
+    }
+    const u = /^(.+?):\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+))?$/i.exec(line.trim());
+    if (u) { rows.push({ label: u[1], percent: Math.max(0, 100 - parseFloat(u[2])), resets: u[3] || "" }); continue; }
+    notes.push(line);
   }
-  return { ok: true, text: rows.length ? "" : text, rows, at: Date.now() };
+  // What's left after the limit lines, like Claude's "What's contributing to your usage?" tips.
+  const rest = notes.join("\n").replace(/^You are currently using your subscription[^\n]*\n?/i, "").trim();
+  return { ok: true, text: rows.length ? "" : text, notes: rows.length ? rest : "", rows, at: Date.now() };
 }
 
 // Skills come from the tool's start-up info ("skillsCommand"). Cached for 10 minutes,

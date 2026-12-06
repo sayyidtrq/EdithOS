@@ -17,7 +17,9 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   Nothing is copied: the app works on the folder itself, so files an AI changes show up within a few seconds,
   and links to local files in answers open here. The temp folder the AIs use by default is there too.
   The app never deletes files; do that in File Explorer.
-- **Usage:** answers per day and per AI, average time, tokens, and your plan limits where the tool can show them.
+- **Usage:** pick 7, 14, 30 or 90 days. Totals compared with the period before, a chart per day (answers, tokens
+  or time; hover a day for each AI), a ranking by AI, a table by model, the latest answers, and what's left on each
+  plan with its reset time (Claude and Gemini; Claude also shows what uses the limit).
 - **Side chat:** the panel button at the top right of the chat (or Ctrl+\, or `/side`) opens a second chat next
   to the one you're in. Ask a quick question, or keep two AIs working at once. Drag its edge to resize it.
   "Open in main" moves the side chat to the main pane.
