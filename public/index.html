@@ -15,7 +15,7 @@
   </div>
   <nav class="nav">
     <button class="nav-row" data-view="chat" data-icon="chat">Chat</button>
-    <button class="nav-row" data-view="compare" data-icon="compare">Compare</button>
+    <button class="nav-row" data-view="team" data-icon="team">Team</button>
     <button class="nav-row" data-view="projects" data-icon="folder">Projects</button>
     <button class="nav-row" data-view="sessions" data-icon="sessions">Sessions</button>
     <button class="nav-row" data-view="usage" data-icon="usage">Usage</button>
@@ -71,23 +71,39 @@
     </form>
   </section>
 
-  <!-- COMPARE -->
-  <section id="view-compare" class="view scroll">
-    <header class="page-head">
-      <h1>Compare</h1>
-      <p>One prompt, every AI you pick, answers side by side</p>
+  <!-- TEAM -->
+  <section id="view-team" class="view">
+    <header class="team-head">
+      <div class="team-title">
+        <h1 id="teamTitle">Team</h1>
+        <p>Several AIs on one prompt, in one page. Follow-ups go to the whole team</p>
+      </div>
+      <span class="grow"></span>
+      <select id="teamAccess" class="select" aria-label="What the AIs may do"></select>
+      <button id="teamFolder" class="chip" title="Folder the team works in"></button>
+      <button id="teamNew" class="btn" data-icon="plus">New team</button>
     </header>
+    <div class="team-setup">
+      <div id="teamMode" class="seg" role="radiogroup" aria-label="How the team works">
+        <button data-mode="parallel" role="radio">Side by side</button>
+        <button data-mode="relay" role="radio">Relay</button>
+        <button data-mode="review" role="radio">Answer, then merge</button>
+      </div>
+      <label id="teamLeadWrap" class="lead"><span id="teamLeadLabel">Merged by</span><select id="teamLead" class="select sm" aria-label="Lead AI"></select></label>
+      <span id="teamHelp" class="muted team-help"></span>
+    </div>
     <div id="cmpPick" class="cmp-pick"></div>
-    <form id="cmpForm" class="composer wide">
+    <div id="teamThread" class="team-thread"></div>
+    <form id="cmpForm" class="composer">
       <div class="box">
-        <textarea id="cmpInput" rows="2" placeholder="Ask all of them" aria-label="Prompt for all"></textarea>
+        <textarea id="cmpInput" rows="1" placeholder="Ask the team" aria-label="Prompt for the team"></textarea>
         <div class="box-foot">
-          <span class="keys"><kbd>Ctrl</kbd><kbd>Enter</kbd> send</span>
-          <button type="submit" id="cmpSend" class="send" data-icon="send" aria-label="Send to all"></button>
+          <span class="keys"><kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
+          <button type="button" id="teamStop" class="btn" data-icon="stop" hidden>Stop</button>
+          <button type="submit" id="cmpSend" class="send" data-icon="send" aria-label="Send to the team"></button>
         </div>
       </div>
     </form>
-    <div id="cmpGrid" class="cmp-grid"></div>
   </section>
 
   <!-- PROJECTS -->

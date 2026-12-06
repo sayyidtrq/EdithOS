@@ -28,7 +28,7 @@ or **Full access** in the chat's access menu to change that for one chat. Your C
 ## What the app itself can do
 
 - **Chat** with any of the three, switch AI mid-chat (the new one gets the earlier messages), pick a model and an effort level.
-- **Compare** one prompt across all three, with live steps in each column and the fastest marked.
+- **Team** runs one prompt across the AIs side by side, as a relay, or answered then merged by a lead. Runs are saved and take follow-ups.
 - **Live activity panel** while an AI works: session id, steps, timer, Hide and Stop. It closes when the answer is in.
 - **Sessions:** each chat keeps a real CLI session per AI. You can continue a session in a terminal with the copied
   command, and open existing sessions from the Sessions page (Claude also shows its earlier messages).
