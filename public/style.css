@@ -24,7 +24,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { height: 100%; overflow: hidden; } /* app shell: each view scrolls on its own */
 body { margin: 0; display: flex; font: 14px/20px var(--sans); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
 button, select, textarea, input { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }

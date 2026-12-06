@@ -18,6 +18,7 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   |---------|--------------|
   | `/ai name` | Switch AI |
   | `/model name` | Pick a model (any name the tool accepts) |
+  | `/effort level` | How hard the AI thinks: low, medium, high, xhigh, max (or default) |
   | `/folder path` | Set the folder this chat works in |
   | `/new` | New chat |
   | `/compare prompt` | Send one prompt to every AI |
@@ -100,7 +101,8 @@ Optional fields for extra features. Leave them out and the AI still works for ch
 | `usageField` | Where the token counts are in the output (`input_tokens`, `output_tokens`). Used by the Usage page |
 | `usageCommand`, `usageOutput` | Arguments that make the tool print your plan limits, and `text` or `json:field` for its output |
 | `skillsCommand`, `skillsField`, `commandsField` | Arguments that make the tool print its start-up info, and where the skill and command lists are in it |
-| `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index` |
+| `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index`. With `claude-projects` the app also shows a session's earlier messages |
+| `efforts`, `effortArgs` | Effort levels for the effort menu, and the arguments that pass one (`{effort}`) |
 
 The logos in `public/logos/` are simple stand-ins. Put the official logo files there with the same names if you prefer.
 
@@ -119,6 +121,9 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
 - **Chat memory:** each chat keeps a real session with every AI you use in it, so only new messages are sent.
   When you switch AI, the new one gets the earlier messages once, and later only what it missed.
   If a session is gone (for example, deleted in the tool), the app starts a new one and sends the chat again.
+- **Where sessions live:** sessions are made by the command line tools (`claude`, `codex`, `agy`), not by the
+  Claude, ChatGPT or Gemini desktop and web apps, so they don't show up in those apps. Continue one in a terminal
+  with the command the app copies for you (for example `claude --resume <id>`, run in the same folder).
 - **Folders:** a chat runs in an empty temp folder unless you pick a folder for it. In your own folder the AI can
   read your files, and each tool uses its own permission settings: Codex stays read-only, Claude follows your
   Claude Code permission settings (anything that would need your approval is refused), and Gemini's default
