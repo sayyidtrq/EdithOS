@@ -554,3 +554,15 @@ button.file-chip:hover { color: var(--ink); }
 .g-status { font-size: 12px; color: var(--ink-3); }
 .g-detail { margin: 8px 0 0; padding: 12px; border-radius: 8px; background: var(--bg); font: 13px/20px var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 @media (max-width: 760px) { .g-steps, .g-actions { padding-left: 16px; padding-right: 16px; } .g-head { flex-wrap: wrap; } }
+
+/* image previews */
+.file-thumb { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); flex: none; padding: 0; }
+.file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.file-thumb .x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; }
+.file-thumb .x .ico { width: 12px; height: 12px; }
+.msg.user .files .file-thumb { width: 120px; height: 90px; }
+.img-dlg { border: 0; padding: 0; background: none; max-width: 92vw; max-height: 92vh; }
+.img-dlg::backdrop { background: rgba(0, 0, 0, .75); }
+.img-dlg img { display: block; max-width: 92vw; max-height: calc(92vh - 32px); border-radius: 8px; }
+.img-dlg div { color: #ddd; font-size: 12px; text-align: center; padding-top: 8px; }
+.team-round .msg.user { flex-wrap: wrap; }

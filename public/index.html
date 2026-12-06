@@ -107,8 +107,10 @@
     <div id="teamThread" class="team-thread"></div>
     <form id="cmpForm" class="composer">
       <div class="box">
+        <div id="teamAttachList" class="attach-list" hidden></div>
         <textarea id="cmpInput" rows="1" placeholder="Ask the team" aria-label="Prompt for the team"></textarea>
         <div class="box-foot">
+          <button type="button" id="teamAttachBtn" class="foot-btn" data-icon="clip" title="Attach files. You can also paste or drop them here">Attach</button>
           <span class="keys"><kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="button" id="teamStop" class="btn" data-icon="stop" hidden>Stop</button>
           <button type="submit" id="cmpSend" class="send" data-icon="send" aria-label="Send to the team"></button>
@@ -208,6 +210,7 @@
           <span id="fileDirty" class="dirty" hidden title="Not saved"></span>
           <span class="grow"></span>
           <span id="fileMeta" class="muted mono"></span>
+          <button id="fileAttach" class="btn ghost" hidden title="Attach this file to your next chat message, as it is on disk">Attach to chat</button>
           <button id="fileOpen" class="btn ghost" hidden>Open</button>
           <button id="fileReveal" class="btn ghost" hidden>Show in folder</button>
           <button id="fileSave" class="btn primary" hidden>Save</button>
@@ -323,6 +326,8 @@
     </div>
   </form>
 </dialog>
+
+<dialog id="imgDlg" class="img-dlg" aria-label="Image"><img id="imgView" alt=""><div id="imgName" class="mono"></div></dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="app.js"></script>

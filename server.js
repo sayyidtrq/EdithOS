@@ -907,6 +907,13 @@ const server = http.createServer(async (req, res) => {
       const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
       return send(res, 200, { ok: true, days, rows: readUsage(days) });
     }
+    if (req.method === "GET" && url.pathname === "/api/attach/raw") {
+      // Previews of attached files, only from .ai-attachments folders.
+      let real;
+      try { real = fs.realpathSync.native(q("path")); } catch { return send(res, 404, { ok: false, error: "File not found." }); }
+      if (path.basename(path.dirname(real)) !== ".ai-attachments") return send(res, 403, { ok: false, error: "Only attached files can be previewed here." });
+      return sendRaw(req, res, { base: path.dirname(real) }, path.basename(real));
+    }
     if (req.method === "POST" && url.pathname === "/api/attach") {
       if (!/^application\/octet-stream/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send the file as application/octet-stream." });
       try { return send(res, 200, await saveAttachment(req, q("cwd"), q("name"))); }
