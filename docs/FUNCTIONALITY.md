@@ -37,14 +37,15 @@ or **Full access** in the chat's access menu to change that for one chat. Your C
   (by an AI or another program) show up within about 4 seconds, and `file:///` links in answers open the file.
 - **Slash commands:** `/model`, `/effort`, `/folder`, `/skills` (Claude's 134 skills and 185 commands), `/usage`
   and more. Other `/text` goes to the AI as it is.
+- **Connectors:** see and switch the MCP servers each AI has, per chat. Claude: allow a connector for the chat, or
+  click Allow and retry under a refused answer. Codex: turn a server off for the chat. agy: listed only.
 - **Usage page:** answers per day and per AI, time and tokens, plus plan limits for Claude and Gemini.
 
 ## What it can't do (yet, or by design)
 
-- **No attachments from the browser.** You can't paste or upload an image or file into the chat box. Put the file in
-  the chat's folder (or a project) and ask about it by name.
 - **No permission prompts.** The tools run non-interactively, so a Claude action that needs your approval is refused
-  instead of asking. See above for how to allow it.
+  instead of asking. For connectors, allow them under Connectors (or with Allow and retry); for files and commands,
+  change the access level.
 - **Sessions don't appear in the Claude, ChatGPT or Gemini desktop and web apps.** They belong to the command line
   tools. Continue them in a terminal (`claude --resume <id>` in the same folder).
 - **ChatGPT's default model fails** with a ChatGPT sign-in when your Codex config names a model the plan doesn't allow
@@ -55,5 +56,8 @@ or **Full access** in the chat's access menu to change that for one chat. Your C
 - **No deleting files** from Projects, on purpose. Delete in File Explorer.
 - **Chats live in this browser only.** Clearing browser data removes them. The usage log and project list are in `data/`.
 - **No scheduled or unattended runs, no access from other devices.** By design: personal use on this computer only.
-- **Not tested here:** MCP servers inside the tools, and Codex image generation.
+- **Connectors:** Claude was refused Atlassian, then answered after one click on Allow and retry. Codex ran with a
+  server turned off. Claude's Google connectors need an interactive sign-in (`claude`, then `/mcp`) before they
+  work here.
+- **Not tested here:** Codex image generation.
 - **Shared memory:** Claude saved a fact with `[remember: ...]`, and ChatGPT recalled it in another chat. The MCP server answered initialize, tools/list, save, search and context over stdio.

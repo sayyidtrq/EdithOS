@@ -569,3 +569,12 @@ button.file-chip:hover { color: var(--ink); }
 
 .dlg.wide { width: min(720px, calc(100vw - 32px)); }
 .input.area { width: 100%; height: auto; min-height: 240px; padding: 12px; resize: vertical; font: 13px/20px var(--mono); }
+
+/* connectors */
+#toolsBtn .count { font: 500 11px/16px var(--mono); color: var(--accent-text); }
+.denied-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 13px; }
+.denied-row .denied { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.denied-row .denied .ico { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
+.denied-row button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.denied-row button:hover { background: var(--line-2); }
+.denied-row button .ico { width: 14px; height: 14px; color: var(--accent-text); }
