@@ -579,6 +579,25 @@ function keepMemories(p, out) {
   return saved.length ? { ...out, text, remembered: saved } : out;
 }
 
+// ---------- Google Workspace (the personal agent) ----------
+// Your own OAuth client and sign-in, kept in data/. Gemini gets the tools through mcp/google-server.js.
+// Sending email and creating events wait in google_actions until you approve them here.
+const google = require("./google");
+const gws = google.create(DATA);
+let gQueue = null;
+const googleQueue = () => { if (!gQueue) { const d = chatDb(); if (!d) throw httpErr(500, "Approvals need Node 22.5 or newer (built-in SQLite)."); gQueue = google.actions(d); } return gQueue; };
+const GOOGLE_MCP = path.join(ROOT, "mcp", "google-server.js");
+const page = (res, title, text) => {
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Cache-Control": "no-store" });
+  res.end(`<!DOCTYPE html><meta charset="utf-8"><title>${title}</title><body style="font:15px/22px system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 24px;color:#171717"><h1 style="font-size:22px;font-weight:500">${title}</h1><p style="color:#525252">${text}</p></body>`);
+};
+const htmlEsc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function agyHasGoogle() {
+  const r = await run("agy", ["mcp", "list"], { timeout: 30000 });
+  if (r.missing) return { agy: false, added: false };
+  return { agy: true, added: /google-workspace/.test(r.out + r.err) };
+}
+
 const CHAT_ID = /^[\w-]{1,40}$/;
 function cleanChat(c) {
   if (!c || !CHAT_ID.test(String(c.id)) || !Array.isArray(c.messages)) throw httpErr(400, "Bad chat.");
@@ -892,6 +911,43 @@ const server = http.createServer(async (req, res) => {
       if (!/^application\/octet-stream/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send the file as application/octet-stream." });
       try { return send(res, 200, await saveAttachment(req, q("cwd"), q("name"))); }
       catch (e) { return send(res, e.status || 200, { ok: false, error: e.message }); }
+    }
+    if (url.pathname.startsWith("/api/google")) {
+      if (req.method === "GET" && url.pathname === "/api/google") {
+        let pending = 0; try { pending = googleQueue().pending(); } catch {}
+        return send(res, 200, { ok: true, ...gws.status(), pending, mcp: GOOGLE_MCP, ...(q("agy") === "1" ? await agyHasGoogle() : {}) });
+      }
+      if (req.method === "GET" && url.pathname === "/api/google/connect") {
+        try { res.writeHead(302, { Location: gws.authUrl(`http://${req.headers.host}/api/google/callback`), "Cache-Control": "no-store" }); return res.end(); }
+        catch (e) { return page(res, "Can't connect yet", htmlEsc(e.message)); }
+      }
+      if (req.method === "GET" && url.pathname === "/api/google/callback") {
+        if (q("error")) return page(res, "Google wasn't connected", `Google said: ${htmlEsc(q("error"))}. You can close this tab and try again.`);
+        try { const email = await gws.finishSignIn(q("state"), q("code")); return page(res, "Google is connected", `Signed in${email ? " as " + htmlEsc(email) : ""}. You can close this tab and go back to AI Orchestrator.`); }
+        catch (e) { return page(res, "Google wasn't connected", htmlEsc(e.message)); }
+      }
+      if (req.method === "GET" && url.pathname === "/api/google/actions") return send(res, 200, { ok: true, actions: googleQueue().list() });
+      if (req.method !== "POST" || !/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const body = JSON.parse(await readBody(req) || "{}");
+      try {
+        switch (url.pathname) {
+          case "/api/google/client": return send(res, 200, gws.setClient(String(body.json || "")));
+          case "/api/google/disconnect": await gws.disconnect(); return send(res, 200, { ok: true });
+          case "/api/google/agy": {
+            const r = await run("agy", ["mcp", "add", "google-workspace", process.execPath, GOOGLE_MCP], { timeout: 30000 });
+            if (r.missing) return send(res, 200, { ok: false, error: "agy is not installed or not on your PATH." });
+            return send(res, 200, r.code === 0 ? { ok: true } : { ok: false, error: (r.err || r.out || "agy couldn't add the server").trim().slice(0, 400) });
+          }
+          case "/api/google/actions/approve": {
+            const Q = googleQueue(), a = Q.get(body.id);
+            if (!a || !Q.claim(a.id)) return send(res, 200, { ok: false, error: "This was already approved or rejected." });
+            try { const result = await gws.run(a.tool, a.args); Q.finish(a.id, "done", result); return send(res, 200, { ok: true, result }); }
+            catch (e) { Q.finish(a.id, "failed", e.message); return send(res, 200, { ok: false, error: e.message }); }
+          }
+          case "/api/google/actions/reject": return send(res, 200, { ok: googleQueue().finish(body.id, "rejected", "Rejected by you") });
+        }
+      } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+      return send(res, 404, { error: "Not found" });
     }
     if (url.pathname.startsWith("/api/memory")) {
       const db = memoryDb();

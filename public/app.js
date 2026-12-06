@@ -46,6 +46,8 @@ const ICONS = {
   clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
   team: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
@@ -191,6 +193,7 @@ function showView(v) {
   if (v === "projects") projectView();
   if (v === "team") { renderTeam(); $("#cmpInput").focus(); }
   if (v === "memory") loadMemory();
+  if (v === "google") loadGoogle(true);
   syncLoop(v === "projects");
   if (v === "chat") $("#chatInput").focus();
 }
@@ -808,6 +811,7 @@ const COMMANDS = [
   { c: "/skills", a: "filter", d: "Skills and commands you can run", arg: true },
   { c: "/remember", a: "fact", d: "Save something every AI should know", arg: true },
   { c: "/memory", d: "What every AI knows about you" },
+  { c: "/google", d: "Gmail, Calendar and Drive for Gemini" },
   { c: "/templates", d: "Saved prompts" },
   { c: "/help", d: "Show all commands" },
 ];
@@ -951,6 +955,7 @@ function runCommand(cmd, arg) {
     case "/help": input.value = "/"; afterInput(); return true;
     case "/templates": templateMenu($("#tplBtn")); return true;
     case "/memory": showView("memory"); return true;
+    case "/google": showView("google"); return true;
     case "/remember":
       if (!arg) { input.value = "/remember "; afterInput(); return true; }
       post("/api/memory/save", { content: arg, category: "other" }).then((r) => toast(r.ok ? "Saved to memory" : r.error || "Couldn't save"));
@@ -995,6 +1000,13 @@ $("#chatForm").onsubmit = (e) => {
     runCommand(m[1].toLowerCase(), (m[2] || "").trim());
     return;
   }
+  // Gmail, Calendar or Drive asked of an AI without the Google tools: offer Gemini first. Enter again sends anyway.
+  if (googleState.connected && current !== "gemini" && byId.gemini && GOOGLE_WORDS.test(v) && googleHinted !== v) {
+    googleHinted = v;
+    toastAction(`Only Gemini has your Google tools. Press Enter again to ask ${byId[current].name} anyway`, "Ask Gemini", () => { setCurrent("gemini"); input.value = ""; autoGrow(input); sendChat(v); }, 8000);
+    return;
+  }
+  googleHinted = "";
   input.value = ""; autoGrow(input); slashBox.hidden = true;
   sendChat(v);
 };
@@ -2261,6 +2273,99 @@ $("#memForm").onsubmit = async (e) => {
   t.value = ""; toast("Saved to memory"); loadMemory();
 };
 
+
+// ---------- google ----------
+// Gmail, Calendar, Drive and Tasks for Gemini (the personal agent), with your own Google Cloud OAuth client.
+// Sending email and creating events wait here for your approval.
+let googleState = { connected: false, pending: 0 };
+let googleHinted = "";
+const GOOGLE_WORDS = /\b(e-?mails?|gmail|inbox|unread|calendar|meetings?|schedule|appointments?|google drive|drive|google docs?|sheets?|my tasks|to-?do)\b/i;
+let lastPending = 0;
+async function loadGoogle(full = false) {
+  const r = await api("/api/google" + (full ? "?agy=1" : ""));
+  if (!r.ok) return;
+  googleState = r;
+  const badge = $(".nav-row[data-view=google] .count");
+  badge.textContent = r.pending || ""; badge.hidden = !r.pending;
+  if (r.pending > lastPending && !$("#view-google").classList.contains("on")) toastAction(`Gemini wants to ${r.pending === 1 ? "do something" : "do " + r.pending + " things"} in Google`, "Review", () => showView("google"), 8000);
+  lastPending = r.pending;
+  if (!$("#view-google").classList.contains("on")) return;
+  const step = (id, done, text) => { const el = $(id); el.classList.toggle("done", done); $(".state", el).textContent = text; };
+  step("#gStep1", r.client, r.client ? "Added" : "Not added yet");
+  step("#gStep2", r.connected, r.connected ? `Connected${r.email ? " as " + r.email : ""}` : "Not connected");
+  if (full) step("#gStep3", !!r.added, r.agy === false ? "agy isn't installed" : r.added ? "Gemini has the tools" : "Not added yet");
+  $("#gConnect").hidden = !r.client || r.connected;
+  $("#gDisconnect").hidden = !r.connected;
+  $("#gReconnect").hidden = !r.connected;
+  $("#gAgy").hidden = full && !!r.added;
+  $("#gCmd code").textContent = `agy mcp add google-workspace node "${r.mcp}"`;
+  loadActions();
+}
+async function loadActions() {
+  const r = await api("/api/google/actions");
+  const ul = $("#gActions"); ul.innerHTML = "";
+  if (!r.ok) { ul.innerHTML = `<li class="empty">${esc(r.error || "Couldn't load")}</li>`; return; }
+  if (!r.actions.length) { ul.innerHTML = `<li class="empty">Nothing yet. When Gemini wants to send an email or create an event, it waits here</li>`; return; }
+  for (const a of r.actions) {
+    const li = document.createElement("li"); li.className = "g-action " + a.status;
+    const who = byId[a.source];
+    li.innerHTML = `<div class="g-top"></div><pre class="g-detail"></pre>`;
+    const top = $(".g-top", li);
+    if (who) top.append(logo(who));
+    top.insertAdjacentHTML("beforeend", `<span class="g-title"></span><span class="muted">${esc(ago(a.created_at))}</span><span class="grow"></span>`);
+    $(".g-title", top).textContent = a.title;
+    $(".g-detail", li).textContent = a.detail;
+    if (a.status === "pending") {
+      const no = document.createElement("button"); no.className = "btn ghost"; no.textContent = "Reject";
+      const yes = document.createElement("button"); yes.className = "btn primary"; yes.innerHTML = icon("check") + (a.tool === "gmail_send" ? "Send" : "Approve");
+      no.onclick = async () => { await post("/api/google/actions/reject", { id: a.id }); loadGoogle(); };
+      yes.onclick = async () => {
+        yes.disabled = no.disabled = true;
+        const res = await post("/api/google/actions/approve", { id: a.id });
+        toast(res.ok ? "Done" : res.error || "Google refused it");
+        loadGoogle();
+      };
+      top.append(no, yes);
+    } else {
+      top.insertAdjacentHTML("beforeend", `<span class="g-status">${esc({ done: "Done", rejected: "Rejected", failed: "Failed", running: "Working" }[a.status] || a.status)}</span>`);
+      if (a.status === "failed" && a.result) li.insertAdjacentHTML("beforeend", `<div class="err-text">${esc(a.result)}</div>`);
+    }
+    ul.append(li);
+  }
+}
+const clientPick = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json", hidden: true });
+document.body.append(clientPick);
+clientPick.onchange = async () => {
+  const f = clientPick.files[0]; clientPick.value = "";
+  if (!f) return;
+  const r = await post("/api/google/client", { json: await f.text() });
+  toast(r.ok ? "OAuth client added" : r.error || "Couldn't add it");
+  loadGoogle(true);
+};
+$("#gClient").onclick = () => clientPick.click();
+let googleWait = null;
+const startConnect = () => {
+  window.open("/api/google/connect", "_blank", "noopener");
+  clearInterval(googleWait);
+  let n = 0;
+  googleWait = setInterval(async () => { await loadGoogle(); if (googleState.connected || ++n > 60) { clearInterval(googleWait); if (googleState.connected) toast("Google is connected"); } }, 3000);
+};
+$("#gConnect").onclick = startConnect;
+$("#gReconnect").onclick = startConnect;
+$("#gDisconnect").onclick = async () => {
+  if (!confirm("Disconnect Google? Gemini loses access to your Gmail, Calendar, Drive and Tasks until you connect again.")) return;
+  await post("/api/google/disconnect", {}); toast("Google disconnected"); loadGoogle(true);
+};
+$("#gAgy").onclick = async () => {
+  const b = $("#gAgy"); b.disabled = true;
+  const r = await post("/api/google/agy", {});
+  b.disabled = false;
+  toast(r.ok ? "Gemini has the Google tools now" : r.error || "Couldn't add it");
+  loadGoogle(true);
+};
+$("#gCmdCopy").onclick = () => copyText($("#gCmd code").textContent, "Command copied");
+setInterval(() => { if (googleState.connected && !document.hidden) loadGoogle(); }, 20000);
+
 // ---------- start ----------
 
 (async function init() {
@@ -2285,6 +2390,7 @@ $("#memForm").onsubmit = async (e) => {
   activeChat = (SIDE && chats.find((c) => c.id === store.get("activeChat", ""))) || draft();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
   loadProjects();
+  if (!SIDE) loadGoogle();
   if (SIDE) { renderSideChats(); return showView("chat"); }
   if (store.get("sideOpen", false)) toggleSide(true);
   showView(store.get("view", "chat"));
