@@ -503,6 +503,56 @@ function readUsage(days) {
   return rows.slice(-5000);
 }
 
+// ---------- saved chats ----------
+// Chats live in data/app.db (SQLite, built into Node 22.5 and newer), one row per chat with its messages as JSON.
+// Older Node versions keep chats in the browser, as before.
+
+let db = null;
+function chatDb() {
+  if (db !== null) return db;
+  try {
+    const { DatabaseSync } = require("node:sqlite");
+    fs.mkdirSync(DATA, { recursive: true });
+    db = new DatabaseSync(path.join(DATA, "app.db"));
+    db.exec(`PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, cwd TEXT NOT NULL DEFAULT '', data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS chats_at ON chats (at DESC);`);
+  } catch (e) {
+    console.log("  Saved chats stay in the browser: this Node version has no built-in SQLite (needs 22.5 or newer).");
+    db = false;
+  }
+  return db;
+}
+
+const CHAT_ID = /^[\w-]{1,40}$/;
+function cleanChat(c) {
+  if (!c || !CHAT_ID.test(String(c.id)) || !Array.isArray(c.messages)) throw httpErr(400, "Bad chat.");
+  const { pending, ...rest } = c; // a running answer isn't saved
+  return { ...rest, title: String(c.title || "").slice(0, 200), at: Number(c.at) || Date.now(), cwd: String(c.cwd || "") };
+}
+function listChats(limit = 300) {
+  return chatDb().prepare("SELECT data FROM chats ORDER BY at DESC LIMIT ?").all(limit).map((r) => JSON.parse(r.data));
+}
+function getChat(id) {
+  const r = chatDb().prepare("SELECT data FROM chats WHERE id = ?").get(String(id));
+  return r ? JSON.parse(r.data) : null;
+}
+function saveChat(c) {
+  const chat = cleanChat(c);
+  chatDb().prepare(`INSERT INTO chats (id, title, at, cwd, data) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title = excluded.title, at = excluded.at, cwd = excluded.cwd, data = excluded.data`)
+    .run(chat.id, chat.title, chat.at, chat.cwd, JSON.stringify(chat));
+}
+function importChats(list) {
+  const d = chatDb();
+  const has = d.prepare("SELECT 1 FROM chats WHERE id = ?");
+  let n = 0;
+  d.exec("BEGIN");
+  try { for (const c of list) { if (!has.get(String(c && c.id))) { saveChat(c); n++; } } d.exec("COMMIT"); }
+  catch (e) { d.exec("ROLLBACK"); throw e; }
+  return n;
+}
+
 // ---------- projects and files ----------
 // A project is a folder on this computer that you added in the app. The app can list, read and write
 // files inside project folders (and the temp folder) and nowhere else. It never deletes anything.
@@ -758,6 +808,19 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/usage") {
       const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
       return send(res, 200, { ok: true, days, rows: readUsage(days) });
+    }
+    if (url.pathname.startsWith("/api/chats")) {
+      if (!chatDb()) return send(res, 200, { ok: false, stored: "browser" });
+      if (req.method === "GET") {
+        if (q("id")) return send(res, 200, { ok: true, chat: getChat(q("id")) });
+        return send(res, 200, { ok: true, chats: listChats() });
+      }
+      if (req.method !== "POST" || !/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const body = JSON.parse(await readBody(req) || "{}");
+      if (url.pathname === "/api/chats/save") { saveChat(body.chat); return send(res, 200, { ok: true }); }
+      if (url.pathname === "/api/chats/delete") { chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id)); return send(res, 200, { ok: true }); }
+      if (url.pathname === "/api/chats/import") return send(res, 200, { ok: true, added: importChats(Array.isArray(body.chats) ? body.chats : []) });
+      return send(res, 404, { error: "Not found" });
     }
     if (req.method === "GET" && url.pathname === "/api/projects") {
       return send(res, 200, { ok: true, projects: roots().map((r) => ({ id: r.id, name: r.name, path: r.path, temp: !!r.temp, exists: fs.existsSync(r.path) })), canCode: !!codeExe() });

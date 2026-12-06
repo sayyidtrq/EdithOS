@@ -29,6 +29,9 @@
 <main>
   <!-- CHAT -->
   <section id="view-chat" class="view">
+    <div id="sideBar" class="side-bar">
+      <select id="sideChats" class="select" aria-label="Chat in this pane"></select>
+    </div>
     <header class="bar">
       <div id="pickers" class="seg" role="radiogroup" aria-label="AI"></div>
       <select id="modelSel" class="select" aria-label="Model"></select>
@@ -37,6 +40,7 @@
       <span class="grow"></span>
       <select id="accessSel" class="select" aria-label="What the AI may do in this chat"></select>
       <button id="folderBtn" class="chip" title="Folder this chat works in"></button>
+      <button id="sideBtn" class="icon-btn" data-icon="panel" title="Side chat (Ctrl+\)" aria-label="Side chat"></button>
     </header>
     <div id="chatInfo" class="info"></div>
     <div id="messages" class="messages"></div>
@@ -171,6 +175,17 @@
     <div id="limits" class="limits"></div>
   </section>
 </main>
+
+<div id="sideResize" class="side-resize" hidden role="separator" aria-label="Resize the side chat"></div>
+<aside id="sidePane" class="side-pane" hidden aria-label="Side chat">
+  <div class="side-pane-head">
+    <span>Side chat</span>
+    <span class="grow"></span>
+    <button id="sideToMain" class="btn ghost" title="Open this chat in the main pane">Open in main</button>
+    <button id="sideClose" class="icon-btn" data-icon="x" title="Close the side chat. Answers in progress still finish" aria-label="Close the side chat"></button>
+  </div>
+  <iframe id="sideFrame" title="Side chat"></iframe>
+</aside>
 
 <dialog id="folderDlg" class="dlg">
   <form method="dialog" id="folderForm">

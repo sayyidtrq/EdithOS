@@ -18,6 +18,11 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   and links to local files in answers open here. The temp folder the AIs use by default is there too.
   The app never deletes files; do that in File Explorer.
 - **Usage:** answers per day and per AI, average time, tokens, and your plan limits where the tool can show them.
+- **Side chat:** the panel button at the top right of the chat (or Ctrl+\, or `/side`) opens a second chat next
+  to the one you're in. Ask a quick question, or keep two AIs working at once. Drag its edge to resize it.
+  "Open in main" moves the side chat to the main pane.
+- **Several chats at once:** start an answer, switch to another chat and send there too. Chats that are answering
+  show a live light in the list, and an answer that comes in while you're elsewhere gets a dot and a notice.
 - **Slash commands:** type `/` in the chat box.
 
   | Command | What it does |
@@ -27,6 +32,7 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   | `/effort level` | How hard the AI thinks: low, medium, high, xhigh, max (or default) |
   | `/folder path` | Set the folder this chat works in |
   | `/new` | New chat |
+  | `/side` | Open or close the side chat |
   | `/compare prompt` | Send one prompt to every AI |
   | `/sessions` | Open a session you already have |
   | `/usage` | Usage and plan limits |
@@ -125,7 +131,10 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   says automated or scheduled use needs an API key. The app does not log in to the chat websites.
 - **Safety:** by default each tool runs in an empty temporary folder (Codex in read-only mode), so it can't
   change your files. The app only accepts connections from your own computer.
-- **Chats** are saved in your browser only. Clearing browser data deletes them.
+- **Chats** are saved in `data/app.db` on this computer (SQLite, built into Node 22.5 and newer; nothing to install).
+  The first time the app starts with it, chats saved in your browser by older versions are moved there
+  (a copy stays in the browser as `chatsBackup`). With an older Node, chats stay in the browser.
+  `data/` is never committed. You can open the file with any SQLite tool; table `chats`, one row per chat.
 - **Speed:** these tools are coding assistants, so they take a few seconds to start (often 5 to 20 seconds).
 - **Live activity:** while an AI works, a panel over the chat shows its session id and each step (thinking,
   files it reads, commands it runs, text as it arrives). It closes when the answer is in, and the answer goes

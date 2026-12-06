@@ -2,10 +2,15 @@
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// The side chat is this same page in a frame (?side=1). It keeps its own screen settings.
+const SIDE = new URLSearchParams(location.search).has("side");
+const OWN_KEYS = new Set(["view", "provider", "lastFolder", "liveHidden", "project", "projectOpen", "activeChat"]);
+const sk = (k) => (SIDE && OWN_KEYS.has(k) ? "side:" + k : k);
 const store = {
-  get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  get: (k, d) => { try { const v = localStorage.getItem(sk(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(sk(k), JSON.stringify(v)); } catch {} },
 };
+if (SIDE) document.documentElement.classList.add("in-side");
 
 // Line icons (lucide shapes), 16px, 1.5 stroke, colored by the text around them.
 const ICONS = {
@@ -31,6 +36,7 @@ const ICONS = {
   external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 $$("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
@@ -165,6 +171,7 @@ function autoGrow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scro
 
 $$(".nav-row").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
 function showView(v) {
+  if (SIDE && v !== "chat") { window.parent.postMessage({ type: "view", v }, location.origin); return; }
   $$(".nav-row").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   $$(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
   store.set("view", v);
@@ -328,17 +335,102 @@ $("#folderForm").onsubmit = async (e) => {
 
 // ---------- chat: list and messages ----------
 
+// Chats are saved in data/app.db through the server. Only chats that changed are sent.
+// Without SQLite (Node older than 22.5) they stay in this browser, as before.
+let chatStore = "browser";
+const savedJson = new Map(); // chat id -> JSON last saved
+const bus = "BroadcastChannel" in window ? new BroadcastChannel("aio-chats") : null; // the main page and the side chat
+const busyElsewhere = new Set(); // chats answering in the other pane
+
+const chatJson = ({ pending, ...c }) => JSON.stringify(c);
+let saveTimer = null;
 function saveChats() {
-  store.set("chats", chats.slice(0, 200).map(({ pending, ...c }) => c));
+  if (chatStore === "browser") { store.set("chats", chats.slice(0, 200).map(({ pending, ...c }) => c)); return; }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushChats, 150);
+}
+async function flushChats() {
+  for (const c of chats) {
+    const j = chatJson(c);
+    if (savedJson.get(c.id) === j) continue;
+    savedJson.set(c.id, j);
+    const r = await post("/api/chats/save", { chat: JSON.parse(j) });
+    if (r.ok) bus && bus.postMessage({ type: "saved", id: c.id });
+    else { savedJson.delete(c.id); toast(r.error || "Couldn't save the chat"); }
+  }
+}
+// Only an explicit delete removes a chat from the database.
+async function deleteChat(c) {
+  chats = chats.filter((x) => x !== c);
+  if (activeChat === c) activeChat = draft();
+  if (chatStore === "browser") saveChats();
+  else { savedJson.delete(c.id); await post("/api/chats/delete", { id: c.id }); bus && bus.postMessage({ type: "deleted", id: c.id }); }
+  renderChatList(); renderChat(); toast("Chat deleted");
+  if (SIDE) renderSideChats();
 }
 
-const draft = () => ({ id: Date.now().toString(36), title: "", at: Date.now(), cwd: store.get("lastFolder", ""), sessions: {}, messages: [] });
+async function loadChats() {
+  const r = await api("/api/chats");
+  if (!r.ok) { chatStore = "browser"; return; }
+  chatStore = "server";
+  // Move chats saved in this browser by earlier versions into the database, once.
+  const local = store.get("chats", []);
+  if (local.length && !store.get("chatsImported", false)) {
+    const imp = await post("/api/chats/import", { chats: local });
+    if (imp.ok) {
+      store.set("chatsImported", true);
+      localStorage.setItem("chatsBackup", localStorage.getItem("chats")); localStorage.removeItem("chats");
+      if (imp.added) toast(`Moved ${imp.added} chats from this browser into data/app.db`);
+      return loadChats();
+    }
+  }
+  chats = r.chats;
+  for (const c of chats) savedJson.set(c.id, chatJson(c));
+  $(".side-foot").textContent = "Saved in data/app.db";
+}
+
+// Another pane saved or deleted a chat: take its copy, unless this pane is answering in it.
+bus && (bus.onmessage = async ({ data: m }) => {
+  if (m.type === "busy") { m.on ? busyElsewhere.add(m.id) : busyElsewhere.delete(m.id); renderChatList(); if (activeChat && activeChat.id === m.id) renderChat(); return; }
+  const i = chats.findIndex((c) => c.id === m.id);
+  if (i >= 0 && chats[i].pending) return;
+  if (m.type === "deleted") {
+    if (i >= 0) chats.splice(i, 1);
+    savedJson.delete(m.id);
+    if (activeChat && activeChat.id === m.id) { activeChat = draft(); renderChat(); }
+  } else if (m.type === "saved") {
+    const r = await api(`/api/chats?id=${encodeURIComponent(m.id)}`);
+    if (!r.ok || !r.chat) return;
+    const fresh = { sessions: {}, cwd: "", ...r.chat };
+    const j = chats.findIndex((c) => c.id === m.id); // look again: the list may have changed while waiting
+    if (j >= 0 && chats[j].pending) return;
+    savedJson.set(fresh.id, chatJson(fresh));
+    if (j >= 0) chats[j] = fresh; else chats.unshift(fresh);
+    chats.sort((a, b) => b.at - a.at);
+    if (activeChat && activeChat.id === fresh.id) activeChat = fresh;
+  }
+  renderChatList();
+  if (activeChat && activeChat.id === m.id) renderChat();
+  if (SIDE) renderSideChats();
+});
+const announceBusy = (chat, on) => bus && bus.postMessage({ type: "busy", id: chat.id, on });
+
+const draft = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", at: Date.now(), cwd: store.get("lastFolder", ""), sessions: {}, messages: [] });
 
 function newChat() {
   activeChat = draft();
   renderChatList(); renderChat(); showView("chat");
+  if (SIDE) { store.set("activeChat", ""); renderSideChats(); }
 }
 $("#newChat").onclick = newChat;
+
+function openChat(c) {
+  activeChat = c;
+  if (c.unread) { delete c.unread; saveChats(); }
+  store.set("activeChat", c.id);
+  renderChatList(); renderChat();
+  if (SIDE) { renderSideChats(); window.parent.postMessage({ type: "side-active", id: c.id }, location.origin); }
+}
 
 function renderChatList() {
   const ul = $("#chatList"); ul.innerHTML = "";
@@ -348,16 +440,17 @@ function renderChatList() {
     const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
     li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
     li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}</span>`);
+    // Answering now (here or in the other pane), or answered while you were in another chat.
+    if (c.pending || busyElsewhere.has(c.id)) li.insertAdjacentHTML("beforeend", `<span class="light live" title="Answering" style="--pc:${esc((byId[(c.pending || {}).provider] || {}).color || "var(--accent)")}"></span>`);
+    else if (c.unread) li.insertAdjacentHTML("beforeend", `<span class="unread" title="New answer"></span>`);
     const del = document.createElement("button");
     del.className = "del"; del.title = "Delete chat"; del.setAttribute("aria-label", "Delete chat"); del.innerHTML = icon("x");
     del.onclick = (e) => {
       e.stopPropagation();
-      chats = chats.filter((x) => x !== c);
-      if (activeChat === c) activeChat = draft();
-      saveChats(); renderChatList(); renderChat(); toast("Chat deleted");
+      deleteChat(c);
     };
     li.appendChild(del);
-    li.onclick = () => { activeChat = c; renderChatList(); renderChat(); showView("chat"); };
+    li.onclick = () => { openChat(c); showView("chat"); };
     ul.appendChild(li);
   }
 }
@@ -418,7 +511,7 @@ function renderChat() {
   if (!activeChat) activeChat = draft();
   renderFolder(); renderInfo();
   const box = $("#messages"); box.innerHTML = "";
-  $("#chatSend").disabled = !!activeChat.pending;
+  $("#chatSend").disabled = !!activeChat.pending || busyElsewhere.has(activeChat.id);
   if (!activeChat.messages.length) { renderStart(box); renderLive(); return; }
   for (const m of activeChat.messages) box.appendChild(messageEl(m));
   if (activeChat.pending) box.appendChild(runningEl(activeChat.pending));
@@ -597,21 +690,29 @@ async function sendChat(text) {
   const p = byId[current];
   const chat = activeChat;
   if (!p || chat.pending || !text.trim()) return;
-  if (!chats.includes(chat)) { chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat); }
+  if (busyElsewhere.has(chat.id)) { toast(SIDE ? "This chat is answering in the main window" : "This chat is answering in the side chat"); return; }
+  if (!chats.includes(chat)) {
+    chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat);
+    if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
+  }
   const model = modelOf(p), effort = effortOf(p);
   chat.messages.push({ role: "user", content: text });
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
+  announceBusy(chat, true);
 
   const { res, name } = await askInChat(chat, p, model, effort);
   delete chat.pending;
+  announceBusy(chat, false);
   if (chat === activeChat) renderLive();
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
   else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
   chats = [chat, ...chats.filter((c) => c !== chat)];
+  // Answered while you were looking at another chat: mark it, and say so.
+  if (activeChat !== chat && !res.stopped) { chat.unread = true; toast(`${p.name} answered in "${clipText(chat.title || "Untitled", 40)}"`); }
   saveChats(); renderChatList();
   if (activeChat === chat) renderChat();
 }
@@ -624,6 +725,7 @@ const COMMANDS = [
   { c: "/effort", a: "level", d: "How hard this AI thinks", arg: true },
   { c: "/folder", a: "path", d: "Set the folder this chat works in", arg: true },
   { c: "/new", d: "Start a new chat" },
+  { c: "/side", d: "Open or close the side chat (Ctrl+\\)" },
   { c: "/compare", a: "prompt", d: "Send one prompt to every AI", arg: true },
   { c: "/sessions", d: "Open a session you already have" },
   { c: "/usage", d: "Usage and plan limits" },
@@ -762,6 +864,7 @@ function runCommand(cmd, arg) {
     }
     case "/folder": if (arg) setFolder(activeChat, arg).then((e) => e && toast(e)); else openFolderDialog(); return true;
     case "/new": newChat(); return true;
+    case "/side": if (SIDE) window.parent.postMessage({ type: "close-side" }, location.origin); else toggleSide(); return true;
     case "/compare": showView("compare"); $("#cmpInput").value = arg; if (arg) $("#cmpForm").requestSubmit(); else $("#cmpInput").focus(); return true;
     case "/sessions": $("#sessFolder").value = activeChat.cwd || ""; showView("sessions"); return true;
     case "/usage": showView("usage"); return true;
@@ -1386,7 +1489,11 @@ document.addEventListener("click", async (e) => {
   const a = e.target.closest("a[data-file]");
   if (!a) return;
   e.preventDefault();
-  const r = await api(`/api/fs/locate?${qs({ path: a.dataset.file })}`);
+  if (SIDE) { window.parent.postMessage({ type: "open-file", path: a.dataset.file }, location.origin); return; }
+  openLocalFile(a.dataset.file);
+});
+async function openLocalFile(file) {
+  const r = await api(`/api/fs/locate?${qs({ path: file })}`);
   if (!r.ok) { toast(r.error || "File not found"); return; }
   if (!proj.list.length) await loadProjects();
   showView("projects");
@@ -1395,7 +1502,70 @@ document.addEventListener("click", async (e) => {
   for (let i = 1; i < parts.length; i++) { const d = parts.slice(0, i).join("/"); proj.open.add(projKey(d)); await loadDir(d); }
   if (r.dir) { proj.open.add(projKey(r.path)); await loadDir(r.path); proj.sel = { path: r.path, dir: true }; renderTree(); }
   else { renderTree(); openFile(r.path); }
-});
+}
+
+// ---------- side chat ----------
+// A second chat next to the main one: this same page in a frame with ?side=1. Both panes save to the same
+// database and tell each other about changes, so any chat can run in either pane, and several can run at once.
+
+function renderSideChats() {
+  const sel = $("#sideChats"); if (!sel) return;
+  sel.innerHTML = "";
+  sel.add(new Option("New side chat", ""));
+  for (const c of chats.slice(0, 50)) sel.add(new Option(c.title || "Untitled", c.id, false, c === activeChat));
+  if (!chats.includes(activeChat)) sel.value = "";
+}
+if (SIDE) {
+  $("#sideChats").onchange = (e) => {
+    const c = chats.find((x) => x.id === e.target.value);
+    if (c) openChat(c);
+    else { activeChat = draft(); store.set("activeChat", ""); renderChatList(); renderChat(); }
+  };
+}
+
+const sidePane = $("#sidePane");
+function toggleSide(open = sidePane.hidden) {
+  if (SIDE) return;
+  const frame = $("#sideFrame");
+  if (open && !frame.src) frame.src = "/?side=1";
+  sidePane.hidden = !open;
+  $("#sideResize").hidden = !open;
+  $("#sideBtn").classList.toggle("on", open);
+  store.set("sideOpen", open);
+}
+let sideChatId = "";
+if (!SIDE) {
+  sidePane.style.width = store.get("sideWidth", 440) + "px";
+  $("#sideBtn").onclick = () => toggleSide();
+  $("#sideClose").onclick = () => toggleSide(false);
+  $("#sideToMain").onclick = () => {
+    const c = chats.find((x) => x.id === sideChatId);
+    if (!c) { toast("Send a message in the side chat first"); return; }
+    openChat(c); showView("chat");
+  };
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== $("#sideFrame").contentWindow) return;
+    const m = e.data || {};
+    if (m.type === "view" && typeof m.v === "string") showView(m.v);
+    if (m.type === "open-file" && typeof m.path === "string") openLocalFile(m.path);
+    if (m.type === "side-active") sideChatId = String(m.id || "");
+    if (m.type === "close-side") toggleSide(false);
+  });
+  // Drag the left edge to resize. The frame ignores the mouse while dragging, so the drag isn't lost over it.
+  $("#sideResize").onpointerdown = (e) => {
+    e.preventDefault();
+    const frame = $("#sideFrame"); frame.style.pointerEvents = "none";
+    const move = (ev) => { sidePane.style.width = Math.min(Math.max(window.innerWidth - ev.clientX, 320), window.innerWidth * 0.6) + "px"; };
+    const up = () => {
+      frame.style.pointerEvents = ""; store.set("sideWidth", parseInt(sidePane.style.width));
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "\\") { e.preventDefault(); toggleSide(); } });
+}
+// A pane closing mid-answer: tell the other pane the chat is free again.
+window.addEventListener("pagehide", () => { for (const c of chats) if (c.pending) announceBusy(c, false); });
 
 // ---------- start ----------
 
@@ -1415,10 +1585,13 @@ document.addEventListener("click", async (e) => {
   // Old saved short names now have versioned entries in the menu.
   const renamed = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
   if (byId.claude && renamed[modelChoice.claude]) { modelChoice.claude = renamed[modelChoice.claude]; store.set("models", modelChoice); }
+  await loadChats();
   chats = chats.filter((c) => c && Array.isArray(c.messages)).map((c) => ({ sessions: {}, cwd: "", ...c }));
   if (!byId[current]) current = (providers.find((p) => p.installed) || providers[0] || {}).id;
-  activeChat = draft();
+  activeChat = (SIDE && chats.find((c) => c.id === store.get("activeChat", ""))) || draft();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
   loadProjects();
+  if (SIDE) { renderSideChats(); return showView("chat"); }
+  if (store.get("sideOpen", false)) toggleSide(true);
   showView(store.get("view", "chat"));
 })();
