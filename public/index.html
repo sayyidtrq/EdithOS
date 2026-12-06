@@ -110,6 +110,7 @@
         <div id="teamAttachList" class="attach-list" hidden></div>
         <textarea id="cmpInput" rows="1" placeholder="Ask the team" aria-label="Prompt for the team"></textarea>
         <div class="box-foot">
+          <button type="button" id="teamTplBtn" class="foot-btn" data-icon="bookmark" title="Saved prompts">Templates</button>
           <button type="button" id="teamAttachBtn" class="foot-btn" data-icon="clip" title="Attach files. You can also paste or drop them here">Attach</button>
           <span class="keys"><kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="button" id="teamStop" class="btn" data-icon="stop" hidden>Stop</button>
@@ -323,6 +324,19 @@
       <span class="grow"></span>
       <button type="button" id="textCancel" class="btn ghost">Cancel</button>
       <button type="submit" id="textOk" class="btn primary">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="areaDlg" class="dlg wide">
+  <form method="dialog" id="areaForm">
+    <h2 id="areaTitle"></h2>
+    <p id="areaHelp" class="dlg-text"></p>
+    <textarea id="areaInput" class="input area" rows="12" aria-labelledby="areaTitle"></textarea>
+    <div class="dlg-foot">
+      <span class="grow"></span>
+      <button type="button" id="areaCancel" class="btn ghost">Cancel</button>
+      <button type="submit" id="areaOk" class="btn primary">OK</button>
     </div>
   </form>
 </dialog>
