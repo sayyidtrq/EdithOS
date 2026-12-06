@@ -111,6 +111,7 @@ Optional fields for extra features. Leave them out and the AI still works for ch
 | `skillsCommand`, `skillsField`, `commandsField` | Arguments that make the tool print its start-up info, and where the skill and command lists are in it |
 | `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index`. With `claude-projects` the app also shows a session's earlier messages |
 | `efforts`, `effortArgs` | Effort levels for the effort menu, and the arguments that pass one (`{effort}`) |
+| `access` | Arguments for each access level: `standard`, `edit` and `full`. `standard` is also used when a chat sets nothing |
 | `events` | How to read the tool's live events for the activity panel: `claude-stream`, `codex-json` or `agy-stream` (needs `output: "jsonl"`) |
 
 The logos in `public/logos/` are simple stand-ins. Put the official logo files there with the same names if you prefer.
@@ -137,9 +138,17 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   Claude, ChatGPT or Gemini desktop and web apps, so they don't show up in those apps. Continue one in a terminal
   with the command the app copies for you (for example `claude --resume <id>`, run in the same folder).
 - **Folders:** a chat runs in an empty temp folder unless you pick a folder for it. In your own folder the AI can
-  read your files, and each tool uses its own permission settings: Codex stays read-only, Claude follows your
-  Claude Code permission settings (anything that would need your approval is refused), and Gemini's default
-  "auto" mode can edit files.
+  read your files.
+- **Access:** the menu next to the folder button sets what the AI may do in this chat.
+  - **Standard access** (the default): each tool's own rules. Claude follows your Claude Code permission settings,
+    and because the app can't show you its approval prompts, anything that needs approval is refused. Codex is
+    read-only. Gemini's default "auto" mode can edit files.
+  - **Can edit files:** the AI may create and change files without asking (Claude `--permission-mode acceptEdits`,
+    Codex `workspace-write` sandbox, Gemini `--mode accept-edits`).
+  - **Full access:** no permission checks at all (Claude `bypassPermissions`, Codex
+    `--dangerously-bypass-approvals-and-sandbox`, Gemini `--dangerously-skip-permissions`). The AI can run any
+    command and change or delete any file your account can reach. The app asks before turning it on, and it only
+    applies to that chat. Compare always uses standard access.
 - **Projects and safety:** the app only reads and writes files inside the project folders you added (listed in
   `data/projects.json`) and the temp folder. Paths that leave a project, also through links, are refused.
   It won't open programs or scripts with their default app (only "Show in folder"). If a file changed on disk

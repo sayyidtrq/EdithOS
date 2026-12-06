@@ -92,7 +92,18 @@
         "xhigh",
         "max"
       ],
-      "events": "claude-stream"
+      "events": "claude-stream",
+      "access": {
+        "standard": [],
+        "edit": [
+          "--permission-mode",
+          "acceptEdits"
+        ],
+        "full": [
+          "--permission-mode",
+          "bypassPermissions"
+        ]
+      }
     },
     {
       "id": "chatgpt",
@@ -106,8 +117,6 @@
         "exec",
         "-",
         "--skip-git-repo-check",
-        "--sandbox",
-        "read-only",
         "--json"
       ],
       "resumeArgs": [
@@ -116,9 +125,7 @@
         "{session}",
         "-",
         "--skip-git-repo-check",
-        "--json",
-        "-c",
-        "sandbox_mode='read-only'"
+        "--json"
       ],
       "modelArgs": [
         "-m",
@@ -157,7 +164,20 @@
         "xhigh",
         "max"
       ],
-      "events": "codex-json"
+      "events": "codex-json",
+      "access": {
+        "standard": [
+          "-c",
+          "sandbox_mode='read-only'"
+        ],
+        "edit": [
+          "-c",
+          "sandbox_mode='workspace-write'"
+        ],
+        "full": [
+          "--dangerously-bypass-approvals-and-sandbox"
+        ]
+      }
     },
     {
       "id": "gemini",
@@ -229,7 +249,17 @@
         "max"
       ],
       "errorField": "result.error",
-      "events": "agy-stream"
+      "events": "agy-stream",
+      "access": {
+        "standard": [],
+        "edit": [
+          "--mode",
+          "accept-edits"
+        ],
+        "full": [
+          "--dangerously-skip-permissions"
+        ]
+      }
     }
   ]
 }

@@ -50,6 +50,7 @@ function publicInfo(p) {
   return {
     id, name, company, goodFor, color, logo, models, login, command, resumeHint,
     efforts: p.effortArgs ? p.efforts || [] : [],
+    access: Object.keys(p.access || {}),
     canLoadHistory: !!SESSION_HISTORY[p.sessionList],
     installed: !!findBin(command),
     canListModels: !!p.listModels,
@@ -313,7 +314,7 @@ function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
   return earlier.length ? make(cut) : last;
 }
 
-async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", onStep, signal } = {}) {
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", access = "standard", onStep, signal } = {}) {
   const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
   const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
@@ -324,7 +325,9 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
     .replace("{session}", () => session).replace("{name}", () => name).replace("{effort}", () => effort);
   const base = resumed ? p.resumeArgs : [...p.args, ...(name && p.newSessionArgs ? p.newSessionArgs : [])];
   const useEffort = effort && p.effortArgs && (p.efforts || []).includes(effort);
-  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : [])];
+  // Access: "standard" (the tool's own permission rules), "edit" (may change files) or "full" (no permission checks).
+  const accessArgs = (p.access && (p.access[access] || p.access.standard)) || [];
+  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : []), ...accessArgs];
   const reader = onStep && EVENT_READERS[p.events];
   const onLine = reader ? (line) => {
     if (!line.startsWith("{")) return;
@@ -791,7 +794,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/ask") {
       const body = JSON.parse(await readBody(req));
-      const { model = "", messages, session = "", cwd = "", name = "", kind = "chat", effort = "" } = body;
+      const { model = "", messages, session = "", cwd = "", name = "", kind = "chat", effort = "", access = "standard" } = body;
       const p = loadProviders()[body.provider];
       if (!p) return send(res, 400, { ok: false, error: "Unknown AI: " + body.provider });
       if (!Array.isArray(messages) || !messages.length || !String(messages[messages.length - 1].content || "").trim()) {
@@ -808,6 +811,7 @@ const server = http.createServer(async (req, res) => {
         cwd: dir,
         name: String(name).replace(/[\r\n]+/g, " ").trim().slice(0, 80),
         effort: String(effort),
+        access: ["standard", "edit", "full"].includes(access) ? access : "standard",
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
       const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });

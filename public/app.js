@@ -253,7 +253,34 @@ $("#refreshModels").onclick = async () => {
   } else toast(r.error || "The tool did not return any models");
 };
 
+// What the AI may do in this chat. "standard" keeps each tool's own rules (Claude asks, so in this app it refuses;
+// Codex is read-only; Gemini's auto mode edits). "edit" lets it change files. "full" turns off permission checks.
+const ACCESS = {
+  standard: { label: "Standard access", help: "Each tool's own rules. Claude refuses anything that needs approval, ChatGPT is read-only" },
+  edit: { label: "Can edit files", help: "The AI may create and change files in this chat's folder without asking" },
+  full: { label: "Full access", help: "No permission checks: the AI may run any command and change any file your account can reach" },
+};
+function renderAccess() {
+  const sel = $("#accessSel"), c = activeChat;
+  const levels = new Set(providers.flatMap((p) => p.access || []));
+  sel.hidden = !levels.size;
+  sel.innerHTML = "";
+  for (const k of Object.keys(ACCESS)) if (levels.has(k)) sel.add(new Option(ACCESS[k].label, k, false, k === (c.access || "standard")));
+  sel.title = ACCESS[c.access || "standard"].help;
+  sel.classList.toggle("warn", c.access === "full");
+}
+$("#accessSel").onchange = async (e) => {
+  const v = e.target.value, c = activeChat;
+  if (v === "full" && !confirm("Full access turns off every permission check for this chat.\n\nThe AI can then run any command and change or delete any file your Windows account can reach, not only this chat's folder. Use it only in chats where you trust what you ask for.\n\nTurn on full access for this chat?")) { renderAccess(); return; }
+  c.access = v === "standard" ? undefined : v;
+  if (c.messages.length) c.messages.push({ role: "note", content: `Access changed to: ${ACCESS[v].label.toLowerCase()}` });
+  if (chats.includes(c)) saveChats();
+  renderChat();
+  toast(ACCESS[v].label);
+};
+
 function renderFolder() {
+  renderAccess();
   const c = activeChat;
   const b = $("#folderBtn");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
@@ -555,14 +582,14 @@ async function askInChat(chat, p, model, effort) {
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
     pend.session = sess.id;
-    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" }, onStep, pend.ctl.signal);
+    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", kind: "chat" }, onStep, pend.ctl.signal);
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
     addStep(pend, { kind: "warn", text: "The session is gone. Starting a new one with the whole chat" });
     pend.session = "";
   }
   const name = p.canName ? chat.title : "";
-  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" }, onStep, pend.ctl.signal);
+  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", name, kind: "chat" }, onStep, pend.ctl.signal);
   return { res, name };
 }
 
