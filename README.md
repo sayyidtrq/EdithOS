@@ -7,6 +7,26 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   switch to ChatGPT to write the code.
 - **Compare:** send one prompt to every AI you pick and see the answers side by side.
   "Continue in chat" turns any answer into a chat.
+- **Sessions:** each chat keeps a real session in every AI's own tool. The bar above the chat shows them;
+  click one to copy the terminal command that continues it. The Sessions page lists the sessions you
+  already have (Claude per folder, Gemini and ChatGPT for all folders) so you can continue them here.
+- **Folders:** each chat can work in a folder you pick (the folder button, top right), or in an empty temp folder.
+- **Usage:** answers per day and per AI, average time, tokens, and your plan limits where the tool can show them.
+- **Slash commands:** type `/` in the chat box.
+
+  | Command | What it does |
+  |---------|--------------|
+  | `/ai name` | Switch AI |
+  | `/model name` | Pick a model (any name the tool accepts) |
+  | `/folder path` | Set the folder this chat works in |
+  | `/new` | New chat |
+  | `/compare prompt` | Send one prompt to every AI |
+  | `/sessions` | Open a session you already have |
+  | `/usage` | Usage and plan limits |
+  | `/skills` | Claude's skills and commands. Pick one to run it |
+  | `/help` | All commands |
+
+  Anything else that starts with `/` goes to the AI as it is, so a tool's own commands and skills still work.
 - **Add more AIs later** by editing `providers.json`. No code changes needed.
 
 It uses your **subscriptions, not API keys**. It does this by running each company's official
