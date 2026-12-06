@@ -8,6 +8,11 @@ One local app for all your AI subscriptions. It runs only on your computer and i
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); saved prompt templates in the message box (`/templates`);
   and **Ask another AI** under each answer, to ask someone else the same thing or have an AI review it.
+- **Attachments:** attach, paste or drop files into the message box. They are saved in the chat's folder under
+  `.ai-attachments` (up to 20 MB each), and the message tells the AI where they are.
+- **Live typing:** answers appear as they are written (Claude and Gemini stream text; ChatGPT shows each finished part).
+- **Low limit warning:** after an answer the app checks that AI's plan, at most every 10 minutes. Under 20% left on
+  any limit, a warning shows in the chat bar.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.

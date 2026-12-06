@@ -39,6 +39,7 @@
       <select id="effortSel" class="select" aria-label="Effort" title="How hard the AI thinks. Higher is slower and uses more of your limits"></select>
       <button id="refreshModels" class="icon-btn" data-icon="refresh" title="Get the model list from the tool" aria-label="Get the model list"></button>
       <span class="grow"></span>
+      <button id="limitWarn" class="chip warn-chip" hidden></button>
       <select id="accessSel" class="select" aria-label="What the AI may do in this chat"></select>
       <button id="folderBtn" class="chip" title="Folder this chat works in"></button>
       <button id="chatMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Chat actions"></button>
@@ -64,8 +65,10 @@
     <form id="chatForm" class="composer">
       <div id="slash" class="slash" role="listbox" hidden></div>
       <div class="box">
+        <div id="attachList" class="attach-list" hidden></div>
         <textarea id="chatInput" rows="1" placeholder="Message Claude" aria-label="Message"></textarea>
         <div class="box-foot">
+          <button type="button" id="attachBtn" class="foot-btn" data-icon="clip" title="Attach files. You can also paste or drop them here">Attach</button>
           <button type="button" id="tplBtn" class="foot-btn" data-icon="bookmark" title="Saved prompts">Templates</button>
           <span class="keys"><kbd>/</kbd> commands <kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="submit" id="chatSend" class="send" data-icon="send" aria-label="Send"></button>
