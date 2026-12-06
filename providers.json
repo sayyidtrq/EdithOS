@@ -34,11 +34,9 @@
       "promptVia": "stdin",
       "output": "text",
       "models": [
-        { "id": "", "label": "Default" },
-        { "id": "gpt-6.2-astra", "label": "GPT-6.2 Astra" },
-        { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol" },
-        { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra" },
-        { "id": "gpt-6-luna", "label": "GPT-6 Luna" }
+        { "id": "gpt-6-luna", "label": "GPT-6 Luna" },
+        { "id": "gpt-5.6-luna", "label": "GPT-5.6 Luna" },
+        { "id": "", "label": "Default" }
       ],
       "login": "Run: codex login   then choose Sign in with ChatGPT"
     },
@@ -55,7 +53,10 @@
       "promptVia": "arg",
       "output": "json:response",
       "models": [
-        { "id": "", "label": "Default" }
+        { "id": "", "label": "Default" },
+        { "id": "gemini-4-carbon-medium", "label": "Gemini 4 Carbon" },
+        { "id": "gemini-4-neon-medium", "label": "Gemini 4 Neon" },
+        { "id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen" }
       ],
       "listModels": ["models"],
       "login": "Run: agy   then sign in with the Google account that has your subscription"
