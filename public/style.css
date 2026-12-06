@@ -566,3 +566,6 @@ button.file-chip:hover { color: var(--ink); }
 .img-dlg img { display: block; max-width: 92vw; max-height: calc(92vh - 32px); border-radius: 8px; }
 .img-dlg div { color: #ddd; font-size: 12px; text-align: center; padding-top: 8px; }
 .team-round .msg.user { flex-wrap: wrap; }
+
+.dlg.wide { width: min(720px, calc(100vw - 32px)); }
+.input.area { width: 100%; height: auto; min-height: 240px; padding: 12px; resize: vertical; font: 13px/20px var(--mono); }

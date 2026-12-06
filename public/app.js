@@ -601,6 +601,11 @@ function messageEl(m) {
   const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy";
   cp.onclick = () => copyText(m.content);
   tools.append(cp);
+  if (!m.error && looksLikeTemplates(m.content)) {
+    const imp = document.createElement("button"); imp.innerHTML = icon("bookmark") + "Import these templates";
+    imp.onclick = () => importTemplates(m.content);
+    tools.append(imp);
+  }
   if (!m.fromSession) {
     const other = document.createElement("button"); other.innerHTML = icon("ask") + "Ask another AI";
     other.title = "Ask someone else the same thing, or have an AI review this answer";
@@ -2088,26 +2093,114 @@ function chatMatch(c, q) {
   return null;
 }
 
-// Saved prompts you reuse, kept in this browser (shared by both panes).
+// Saved prompts you reuse, kept in this browser (shared by both panes). The format is Markdown:
+// "## Name" then the prompt; "{{input}}" is where your own text goes. public/templates.md has the defaults,
+// and is also the example an AI gets when you ask it to write more.
 let templates = store.get("templates", []);
-function templateMenu(anchor) {
+function parseTemplates(text) {
+  const out = [];
+  const parts = String(text).replace(/\r\n/g, "\n").split(/^##[ \t]+/m).slice(1);
+  for (const p of parts) {
+    const nl = p.indexOf("\n");
+    const name = (nl < 0 ? p : p.slice(0, nl)).trim().slice(0, 60);
+    const body = (nl < 0 ? "" : p.slice(nl + 1)).replace(/^```\w*\n?|```\s*$/gm, "").trim();
+    if (name && body) out.push({ name, text: body });
+  }
+  return out;
+}
+const templatesMd = (list) => "# Templates\n\n" + list.map((t) => `## ${t.name}\n${t.text}\n`).join("\n");
+function addTemplates(list, { replace = false } = {}) {
+  const names = new Set(list.map((t) => t.name.toLowerCase()));
+  templates = replace ? list : [...list, ...templates.filter((t) => !names.has(t.name.toLowerCase()))];
+  store.set("templates", templates);
+}
+// First run: start with the default set.
+async function seedTemplates(force = false) {
+  if (!force && store.get("templatesSeeded", false)) return;
+  try {
+    const list = parseTemplates(await (await fetch("templates.md")).text());
+    if (list.length) { addTemplates(force ? list : [...templates, ...list.filter((d) => !templates.some((t) => t.name === d.name))], { replace: true }); store.set("templatesSeeded", true); }
+    if (force) toast(`${list.length} default templates restored`);
+  } catch {}
+}
+function useTemplate(t, box = input) {
+  const i = t.text.indexOf("{{input}}");
+  box.value = t.text.replace("{{input}}", "");
+  if (box === input) afterInput(); else autoGrow(box);
+  const at = i >= 0 ? i : box.value.length;
+  box.focus(); box.setSelectionRange(at, at);
+}
+// A multi-line text box in a dialog. Resolves to the text, or null on cancel.
+function askArea({ title, help = "", value = "", placeholder = "", ok = "OK" }) {
+  return new Promise((resolve) => {
+    const d = $("#areaDlg");
+    $("#areaTitle").textContent = title; $("#areaHelp").textContent = help;
+    const t = $("#areaInput"); t.value = value; t.placeholder = placeholder;
+    $("#areaOk").textContent = ok;
+    const done = (v) => { d.close(); resolve(v); };
+    $("#areaCancel").onclick = () => done(null);
+    $("#areaForm").onsubmit = (e) => { e.preventDefault(); done(t.value); };
+    d.onclose = () => resolve(null);
+    d.showModal(); t.focus();
+  });
+}
+async function importTemplates(text) {
+  if (text == null) text = await askArea({ title: "Import templates", help: "Paste templates in the Markdown format: each one is a \"## Name\" line, then the prompt. {{input}} marks where your text goes", placeholder: "## Code review\nReview this code for bugs...\n\n{{input}}", ok: "Import" });
+  if (text == null) return;
+  const list = parseTemplates(text);
+  if (!list.length) { toast("No templates found. Each one needs a \"## Name\" line and a prompt under it"); return; }
+  addTemplates(list);
+  toast(`Imported ${list.length} template${list.length === 1 ? "" : "s"}`);
+}
+function exportTemplates() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([templatesMd(templates)], { type: "text/markdown;charset=utf-8" }));
+  a.download = "templates.md"; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// The request your personal agent gets: the format, your current templates as the example, and room for your wishes.
+function askAgentForTemplates() {
+  const p = byId.gemini || byId[current];
+  if (p) setCurrent(p.id);
+  input.value = `Write new prompt templates for me, for things I do often: {{input}}
+
+Answer only with the templates, in exactly this Markdown format, starting with the line "# Templates". Each template is a "## Name" line followed by the prompt. Put {{input}} where my own text should go. Keep names short and in sentence case.
+
+Here are my current templates as an example of the format:
+
+${templatesMd(templates.slice(0, 4))}`;
+  afterInput();
+  const i = input.value.indexOf("{{input}}");
+  input.value = input.value.replace("{{input}}", "");
+  input.setSelectionRange(i, i); autoGrow(input);
+  showView("chat");
+  toast("Say what the templates are for, then send. Import the answer with the button under it");
+}
+const looksLikeTemplates = (text) => /^#\s*Templates\b/im.test(text) && parseTemplates(text).length > 0;
+
+function templateMenu(anchor, box = input) {
   const items = templates.map((t, i) => ({
-    label: t.name, sub: clipText(t.text.replace(/\s+/g, " "), 40), icon: "bookmark",
-    onClick: () => { input.value = t.text; afterInput(); input.setSelectionRange(input.value.length, input.value.length); },
+    label: t.name, sub: clipText(t.text.replace(/\{\{input\}\}/g, "…").replace(/\s+/g, " "), 40), icon: "bookmark",
+    onClick: () => useTemplate(t, box),
     remove: () => { templates.splice(i, 1); store.set("templates", templates); toast(`Removed "${t.name}"`); }, removeTitle: "Remove this template",
   }));
   if (!items.length) items.push({ heading: "No templates yet" });
-  items.push("-", { label: "Save this message as a template", icon: "plus", onClick: async () => {
-    const text = input.value.trim();
-    if (!text) { toast("Type the prompt first, then save it"); input.focus(); return; }
-    const name = await askText({ title: "Save as a template", help: clipText(text.replace(/\s+/g, " "), 120), placeholder: "Review this code", ok: "Save", check: (v) => (v.trim() ? "" : "Give it a name") });
-    if (name === null) return;
-    templates = [{ name: name.trim().slice(0, 60), text }, ...templates.filter((t) => t.name !== name.trim())];
-    store.set("templates", templates); toast(`Saved "${name.trim()}"`);
-  } });
+  items.push("-",
+    { label: "Save this message as a template", icon: "plus", onClick: async () => {
+      const text = box.value.trim();
+      if (!text) { toast("Type the prompt first, then save it. Put {{input}} where your text goes"); box.focus(); return; }
+      const name = await askText({ title: "Save as a template", help: clipText(text.replace(/\s+/g, " "), 120), placeholder: "Review this code", ok: "Save", check: (v) => (v.trim() ? "" : "Give it a name") });
+      if (name === null) return;
+      addTemplates([{ name: name.trim().slice(0, 60), text }]); toast(`Saved "${name.trim()}"`);
+    } },
+    { label: "Ask Gemini to write templates", icon: "ask", onClick: askAgentForTemplates },
+    { label: "Import templates", icon: "download", onClick: () => importTemplates() },
+    { label: "Export templates", icon: "external", onClick: exportTemplates },
+    { label: "Restore the default templates", icon: "refresh", onClick: () => { if (confirm("Replace your templates with the default set?")) seedTemplates(true); } });
   showMenu(anchor, items);
 }
 $("#tplBtn").onclick = (e) => templateMenu(e.currentTarget);
+$("#teamTplBtn").onclick = (e) => templateMenu(e.currentTarget, $("#cmpInput"));
 window.addEventListener("storage", (e) => { if (e.key === "templates") templates = store.get("templates", []); });
 
 // "Ask another AI" on an answer: the same prompt to someone else, or a review of this answer.
@@ -2451,6 +2544,7 @@ setInterval(() => { if (googleState.connected && !document.hidden) loadGoogle();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
   loadProjects();
   if (!SIDE) loadGoogle();
+  seedTemplates();
   if (SIDE) { renderSideChats(); return showView("chat"); }
   if (store.get("sideOpen", false)) toggleSide(true);
   showView(store.get("view", "chat"));

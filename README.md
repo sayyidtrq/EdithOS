@@ -6,7 +6,10 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   middle of a chat, and the new one sees the earlier messages. For example, plan with Claude Opus, then
   switch to ChatGPT to write the code.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
-  menu (a delete can be undone for a few seconds); saved prompt templates in the message box (`/templates`);
+  menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
+  [public/templates.md](public/templates.md). A template is a `## Name` line and a prompt, with `{{input}}` where your
+  text goes. Import and export that Markdown, or pick **Ask Gemini to write templates**: it sends your agent the
+  format, and an **Import these templates** button appears under its answer;
   and **Ask another AI** under each answer, to ask someone else the same thing or have an AI review it.
 - **Attachments:** Ctrl+V a screenshot or files, drop files anywhere on the page, or use Attach, in Chat and Team.
   Files are saved in the chat's folder under `.ai-attachments` (up to 20 MB each) and the message tells the AI
