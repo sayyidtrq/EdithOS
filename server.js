@@ -108,7 +108,16 @@ function winQuote(a) { // only for the last-resort cmd.exe path
   return `"${String(a).replace(/\r?\n/g, " ").replace(/(["^%!&|<>()])/g, "^$1")}"`;
 }
 
-function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS } = {}) {
+// Stops a tool and everything it started (on Windows a plain kill leaves its child processes running).
+function stopTree(child) {
+  if (!child || child.exitCode !== null) return;
+  if (IS_WIN && child.pid) spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+  else child.kill();
+}
+
+// onLine: called with each full line of stdout as it arrives (for live progress).
+// signal: an AbortSignal; aborting stops the tool (used by the Stop button).
+function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS, onLine, signal } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let child;
@@ -120,16 +129,87 @@ function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS } 
     } catch (e) {
       return resolve({ code: -1, out: "", err: e.message, ms: 0 });
     }
-    let out = "", err = "", timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeout);
-    child.stdout.on("data", (d) => (out += d));
+    let out = "", err = "", pending = "", timedOut = false, stopped = false;
+    const timer = setTimeout(() => { timedOut = true; stopTree(child); }, timeout);
+    const onAbort = () => { stopped = true; stopTree(child); };
+    if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener("abort", onAbort, { once: true }); }
+    child.stdout.on("data", (d) => {
+      out += d;
+      if (!onLine) return;
+      pending += d;
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop();
+      for (const l of lines) if (l.trim()) { try { onLine(l); } catch {} }
+    });
     child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => { clearTimeout(timer); resolve({ code: -1, out, err: e.message, missing: e.code === "ENOENT", ms: Date.now() - started }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, out, err, timedOut, ms: Date.now() - started }); });
+    const done = (r) => { clearTimeout(timer); if (signal) signal.removeEventListener("abort", onAbort); resolve({ ...r, timedOut, stopped, ms: Date.now() - started }); };
+    child.on("error", (e) => done({ code: -1, out, err: e.message, missing: e.code === "ENOENT" }));
+    child.on("close", (code) => { if (onLine && pending.trim()) { try { onLine(pending); } catch {} } done({ code, out, err }); });
     child.stdin.on("error", () => {});
     child.stdin.end(stdin);
   });
 }
+
+// ---------- live progress: turn each tool's JSON events into short steps ----------
+
+const clip = (s, n = 160) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+function brief(input) {
+  if (input == null) return "";
+  if (typeof input !== "object") return clip(input);
+  for (const k of ["command", "file_path", "path", "Path", "AbsolutePath", "TargetFile", "pattern", "url", "Url", "query", "Query", "description", "prompt"]) {
+    if (input[k]) return clip(input[k]);
+  }
+  return clip(JSON.stringify(input));
+}
+
+// Each returns a step {key?, kind, text, state?} or null. kind: start, think, tool, result, text, warn.
+const EVENT_READERS = {
+  "claude-stream": (j) => {
+    if (j.type === "system" && j.subtype === "init") return { kind: "start", text: `Session started${j.model ? ` (${j.model})` : ""}`, session: j.session_id || "" };
+    if (j.type === "assistant" && j.message && Array.isArray(j.message.content)) {
+      const steps = [];
+      for (const c of j.message.content) {
+        if (c.type === "tool_use") steps.push({ key: c.id, kind: "tool", text: `${c.name} ${brief(c.input)}`.trim(), state: "active" });
+        else if (c.type === "thinking") steps.push({ kind: "think", text: c.thinking ? clip(c.thinking, 200) : "Thinking" });
+        else if (c.type === "text" && c.text.trim()) steps.push({ kind: "text", text: clip(c.text, 300) });
+      }
+      return steps;
+    }
+    if (j.type === "user" && j.message && Array.isArray(j.message.content)) {
+      return j.message.content.filter((c) => c.type === "tool_result").map((c) => ({ key: c.tool_use_id, kind: "tool", state: c.is_error ? "fail" : "done" }));
+    }
+    return null;
+  },
+  "codex-json": (j) => {
+    if (j.type === "thread.started") return { kind: "start", text: "Session started", session: j.thread_id || "" };
+    if (j.type === "turn.started") return { kind: "think", text: "Thinking" };
+    const it = j.item;
+    if (!it) return null;
+    const live = j.type === "item.started" ? "active" : it.status === "failed" || (it.exit_code != null && it.exit_code !== 0) ? "fail" : "done";
+    switch (it.type) {
+      case "command_execution": return { key: it.id, kind: "tool", text: `Run ${clip(it.command, 140)}`, state: live };
+      case "file_change": return { key: it.id, kind: "tool", text: `Change files ${(it.changes || []).map((c) => c.path).join(", ")}`, state: live };
+      case "mcp_tool_call": return { key: it.id, kind: "tool", text: `${it.server || "tool"}.${it.tool || ""} ${brief(it.arguments)}`, state: live };
+      case "web_search": return { key: it.id, kind: "tool", text: `Search ${clip(it.query)}`, state: live };
+      case "reasoning": return it.text ? { kind: "think", text: clip(it.text, 200) } : null;
+      case "agent_message": return it.text ? { kind: "text", text: clip(it.text, 300) } : null;
+      case "error": return { kind: "warn", text: clip(it.message, 200) };
+      default: return null;
+    }
+  },
+  "agy-stream": (j) => {
+    if (j.event === "init") return { kind: "start", text: "Session started", session: j.conversation_id || "" };
+    const s = j.step_update;
+    if (!s || s.step_type === "user_input") return null;
+    const state = s.state === "DONE" ? "done" : s.state === "ERROR" || s.state === "FAILED" ? "fail" : "active";
+    if (s.step_type === "tool" || s.tool_name) {
+      const info = s.tool_info || {};
+      return { key: "s" + s.step_index, kind: "tool", text: `${s.tool_name || info.name || "tool"} ${brief(info.parameters)}`.trim(), state, detail: info.output ? clip(info.output, 120) : "" };
+    }
+    if (s.step_type === "agent_response") return s.text_delta ? { key: "s" + s.step_index, kind: "text", delta: s.text_delta } : null;
+    return { key: "s" + s.step_index, kind: "think", text: clip(String(s.step_type).replace(/_/g, " ")), state };
+  },
+};
 
 // ---------- reading tool output ----------
 
@@ -233,7 +313,7 @@ function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
   return earlier.length ? make(cut) : last;
 }
 
-async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "" } = {}) {
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", onStep, signal } = {}) {
   const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
   const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
@@ -245,7 +325,14 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   const base = resumed ? p.resumeArgs : [...p.args, ...(name && p.newSessionArgs ? p.newSessionArgs : [])];
   const useEffort = effort && p.effortArgs && (p.efforts || []).includes(effort);
   const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : [])];
-  const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd });
+  const reader = onStep && EVENT_READERS[p.events];
+  const onLine = reader ? (line) => {
+    if (!line.startsWith("{")) return;
+    const step = reader(JSON.parse(line));
+    for (const s of [].concat(step || [])) onStep(s);
+  } : undefined;
+  const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd, onLine, signal });
+  if (r.stopped) return { ok: false, stopped: true, ms: r.ms, error: "Stopped.", session: resumed ? session : "" };
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
   if (r.timedOut) return { ok: false, ms: r.ms, error: `No answer after ${Math.round(TIMEOUT_MS / 1000)} seconds.` };
   if (r.code !== 0) {
@@ -510,9 +597,22 @@ const server = http.createServer(async (req, res) => {
         effort: String(effort),
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
-      const out = await ask(p, safeModel, clean, opts);
-      logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
-      return send(res, 200, { ...out, cwd: dir });
+      const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+      if (!body.stream) {
+        const out = await ask(p, safeModel, clean, opts);
+        log(out);
+        return send(res, 200, { ...out, cwd: dir });
+      }
+      // Live mode: one JSON object per line. {"type":"step",...} while the tool works, then {"type":"done",...}.
+      // If the browser closes the request (the Stop button), the tool is stopped.
+      res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      const ctl = new AbortController();
+      res.on("close", () => { if (!res.writableFinished) ctl.abort(); });
+      const write = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
+      const out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
+      log(out);
+      write({ type: "done", ...out, cwd: dir });
+      return res.end();
     }
     if (req.method === "GET") {
       const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");

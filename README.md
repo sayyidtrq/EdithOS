@@ -103,6 +103,7 @@ Optional fields for extra features. Leave them out and the AI still works for ch
 | `skillsCommand`, `skillsField`, `commandsField` | Arguments that make the tool print its start-up info, and where the skill and command lists are in it |
 | `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index`. With `claude-projects` the app also shows a session's earlier messages |
 | `efforts`, `effortArgs` | Effort levels for the effort menu, and the arguments that pass one (`{effort}`) |
+| `events` | How to read the tool's live events for the activity panel: `claude-stream`, `codex-json` or `agy-stream` (needs `output: "jsonl"`) |
 
 The logos in `public/logos/` are simple stand-ins. Put the official logo files there with the same names if you prefer.
 
@@ -117,7 +118,10 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   change your files. The app only accepts connections from your own computer.
 - **Chats** are saved in your browser only. Clearing browser data deletes them.
 - **Speed:** these tools are coding assistants, so they take a few seconds to start (often 5 to 20 seconds).
-  Answers show up when they're complete. Live typing is not supported yet.
+- **Live activity:** while an AI works, a panel over the chat shows its session id and each step (thinking,
+  files it reads, commands it runs, text as it arrives). It closes when the answer is in, and the answer goes
+  into the chat. **Stop** ends the tool right away; **Hide** keeps it working out of sight ("Show activity"
+  brings the panel back). Compare shows the same steps in each column.
 - **Chat memory:** each chat keeps a real session with every AI you use in it, so only new messages are sent.
   When you switch AI, the new one gets the earlier messages once, and later only what it missed.
   If a session is gone (for example, deleted in the tool), the app starts a new one and sends the chat again.

@@ -21,6 +21,9 @@ const ICONS = {
   send: '<path d="m5 12 7-7 7 7M12 19V5"/>',
   terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   continue: '<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  minus: '<path d="M5 12h14"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 $$("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
@@ -377,10 +380,11 @@ function renderChat() {
   renderFolder(); renderInfo();
   const box = $("#messages"); box.innerHTML = "";
   $("#chatSend").disabled = !!activeChat.pending;
-  if (!activeChat.messages.length) { renderStart(box); return; }
+  if (!activeChat.messages.length) { renderStart(box); renderLive(); return; }
   for (const m of activeChat.messages) box.appendChild(messageEl(m));
   if (activeChat.pending) box.appendChild(runningEl(activeChat.pending));
   box.scrollTop = box.scrollHeight;
+  renderLive();
 }
 
 function whoEl(p, model, effort) {
@@ -419,10 +423,111 @@ function runningEl(pending) {
   const p = byId[pending.provider];
   const el = document.createElement("div"); el.className = "msg ai";
   el.append(whoEl(p, pending.model, pending.effort));
-  el.insertAdjacentHTML("beforeend", `<div class="running">${liveLight(p, pending.start)}</div>`);
+  const row = document.createElement("div"); row.className = "running";
+  row.innerHTML = `${liveLight(p, pending.start)}<span class="last-step"></span>`;
+  const show = document.createElement("button"); show.className = "link"; show.innerHTML = icon("activity") + "Show activity";
+  show.onclick = () => { pending.hidden = false; store.set("liveHidden", false); renderLive(); };
+  row.append(show);
+  el.append(row);
   tick();
   return el;
 }
+
+// ---------- live activity ----------
+// While an AI works, the server streams its steps (NDJSON). They show in a panel over the chat,
+// which closes when the answer is in.
+
+async function streamAsk(body, onStep, signal) {
+  let res;
+  try {
+    res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }), signal });
+  } catch (e) {
+    return e.name === "AbortError" ? { ok: false, stopped: true, error: "Stopped." } : { ok: false, error: "Can't reach the app server. Is its window still open?" };
+  }
+  if (!res.body || !(res.headers.get("content-type") || "").includes("ndjson")) {
+    try { return await res.json(); } catch { return { ok: false, error: `The app server answered ${res.status}.` }; }
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "", done = null;
+  try {
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        let o; try { o = JSON.parse(line); } catch { continue; }
+        if (o.type === "step") onStep(o); else if (o.type === "done") done = o;
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") return { ok: false, stopped: true, error: "Stopped." };
+  }
+  return done || { ok: false, error: "The answer was cut off. Try again." };
+}
+
+// Steps with the same key update one row (a tool starting, then finishing; text arriving in pieces).
+function addStep(live, s) {
+  if (s.session) live.session = s.session;
+  const old = s.key && live.byKey.get(s.key);
+  if (old) {
+    if (s.text) old.text = s.text;
+    if (s.delta) old.text += s.delta;
+    if (s.state) old.state = s.state;
+    if (s.detail) old.detail = s.detail;
+  } else {
+    const st = { kind: s.kind, text: s.text || s.delta || "", state: s.state || "", detail: s.detail || "" };
+    live.steps.push(st);
+    if (s.key) live.byKey.set(s.key, st);
+  }
+}
+
+const stepText = (st) => st.kind === "text" ? (st.text.length > 400 ? "…" + st.text.slice(-400) : st.text) : st.text;
+
+let liveFrame = 0;
+function renderLive() {
+  if (liveFrame) return;
+  liveFrame = requestAnimationFrame(() => { liveFrame = 0; drawLive(); });
+}
+
+function drawLive() {
+  const panel = $("#live");
+  const pend = activeChat && activeChat.pending;
+  const last = pend && pend.steps.length ? pend.steps[pend.steps.length - 1] : null;
+  const lastEl = $("#messages .last-step");
+  if (lastEl) lastEl.textContent = last ? clipText(stepText(last).replace(/\s+/g, " "), 80) : "Starting";
+  if (!pend) { panel.hidden = true; panel.dataset.for = ""; $("#liveTimer").innerHTML = ""; return; }
+  if (pend.hidden) { panel.hidden = true; return; }
+  const p = byId[pend.provider];
+  if (panel.dataset.for !== String(pend.start)) {
+    panel.dataset.for = String(pend.start);
+    $("#liveWho").innerHTML = "";
+    $("#liveWho").append(whoEl(p, pend.model, pend.effort));
+    $("#liveTimer").innerHTML = liveLight(p, pend.start);
+    tick();
+  }
+  $("#liveSession").textContent = pend.session ? `Session ${pend.session}` : "Starting the session";
+  const list = $("#liveSteps");
+  const stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 8;
+  list.innerHTML = pend.steps.length ? "" : `<li class="step"><span class="mark active"></span><span class="t">Starting ${esc(p.command || p.name)}</span></li>`;
+  pend.steps.forEach((st, i) => {
+    const state = st.state || (i === pend.steps.length - 1 ? "active" : "done");
+    const li = document.createElement("li"); li.className = `step k-${st.kind}`;
+    li.innerHTML = `<span class="mark ${state}"></span><span class="t"></span>`;
+    $(".t", li).textContent = stepText(st) || (st.kind === "think" ? "Thinking" : st.kind);
+    if (st.detail) li.insertAdjacentHTML("beforeend", `<span class="d mono">${esc(st.detail)}</span>`);
+    list.append(li);
+  });
+  panel.hidden = false;
+  if (stick) list.scrollTop = list.scrollHeight;
+}
+const clipText = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+$("#liveHide").onclick = () => { if (activeChat.pending) activeChat.pending.hidden = true; store.set("liveHidden", true); renderLive(); };
+$("#liveStop").onclick = () => { if (activeChat.pending) activeChat.pending.ctl.abort(); };
+$("#liveCopy").onclick = () => { const s = activeChat.pending && activeChat.pending.session; if (s) copyText(s, "Session id copied"); };
 
 // Messages an AI should get: for a resumed session only what it hasn't seen, otherwise the whole chat.
 function wire(p, list) {
@@ -433,14 +538,19 @@ function wire(p, list) {
 }
 
 async function askInChat(chat, p, model, effort) {
+  const pend = chat.pending;
+  const onStep = (s) => { addStep(pend, s); if (chat === activeChat) renderLive(); };
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
-    const res = await post("/api/ask", { provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" });
+    pend.session = sess.id;
+    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, kind: "chat" }, onStep, pend.ctl.signal);
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
+    addStep(pend, { kind: "warn", text: "The session is gone. Starting a new one with the whole chat" });
+    pend.session = "";
   }
   const name = p.canName ? chat.title : "";
-  const res = await post("/api/ask", { provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" });
+  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, name, kind: "chat" }, onStep, pend.ctl.signal);
   return { res, name };
 }
 
@@ -451,12 +561,15 @@ async function sendChat(text) {
   if (!chats.includes(chat)) { chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat); }
   const model = modelOf(p), effort = effortOf(p);
   chat.messages.push({ role: "user", content: text });
-  chat.pending = { provider: p.id, model, effort, start: Date.now() };
+  const start = Date.now();
+  chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
 
   const { res, name } = await askInChat(chat, p, model, effort);
   delete chat.pending;
-  chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
+  if (chat === activeChat) renderLive();
+  if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
+  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null });
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
   chats = [chat, ...chats.filter((c) => c !== chat)];
@@ -707,7 +820,22 @@ $("#cmpForm").onsubmit = async (e) => {
   await Promise.all(picked.map(async (p) => {
     const model = modelOf(p), effort = effortOf(p);
     const ui = colEl(p, model, effort, start); grid.appendChild(ui.col);
-    const res = await post("/api/ask", { provider: p.id, model, effort, messages: [{ role: "user", content: prompt }], kind: "compare" });
+    const live = { steps: [], byKey: new Map(), session: "" };
+    let frame = 0;
+    const draw = () => {
+      frame = 0;
+      const ol = document.createElement("ol"); ol.className = "steps";
+      live.steps.slice(-8).forEach((st, i, arr) => {
+        const li = document.createElement("li"); li.className = `step k-${st.kind}`;
+        li.innerHTML = `<span class="mark ${st.state || (i === arr.length - 1 ? "active" : "done")}"></span><span class="t"></span>`;
+        $(".t", li).textContent = stepText(st) || "Thinking";
+        ol.append(li);
+      });
+      ui.body.replaceChildren(ol);
+    };
+    const res = await streamAsk({ provider: p.id, model, effort, messages: [{ role: "user", content: prompt }], kind: "compare" },
+      (s) => { addStep(live, s); if (!frame) frame = requestAnimationFrame(draw); });
+    cancelAnimationFrame(frame);
     const text = res.ok ? res.text || "(empty answer)" : res.error;
     ui.body.className = "body" + (res.ok ? " md" : " err");
     if (res.ok) ui.body.innerHTML = md(text); else ui.body.textContent = text;
