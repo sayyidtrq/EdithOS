@@ -359,3 +359,6 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .md a[data-file] { font-family: var(--mono); font-size: 13px; }
 @media (max-width: 900px) { .proj-side { width: 240px; } }
 @media (max-width: 760px) { .proj { flex-direction: column; } .proj-side { width: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+
+.select.warn { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+
