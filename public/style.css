@@ -37,8 +37,7 @@ h1, h2 { font-weight: 500; margin: 0; }
 /* ---------- sidebar ---------- */
 .side { width: 256px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 12px; gap: 0; }
 .brand { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-bottom: 16px; font-size: 15px; font-weight: 500; }
-.mark { width: 24px; height: 16px; fill: var(--ink-3); }
-.mark .on { fill: var(--accent); }
+.brand-logo { width: 28px; height: 28px; flex: none; border-radius: 50%; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-row, .new-chat { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); text-align: left; transition: background-color .15s var(--ease), color .15s var(--ease); }
 .nav-row .ico, .new-chat .ico { color: var(--ink-3); }
