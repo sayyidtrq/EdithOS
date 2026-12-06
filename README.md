@@ -36,6 +36,8 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   Anything else that starts with `/` goes to the AI as it is, so a tool's own commands and skills still work.
 - **Add more AIs later** by editing `providers.json`. No code changes needed.
 
+See [docs/FUNCTIONALITY.md](docs/FUNCTIONALITY.md) for what each AI can and can't do through the app.
+
 It uses your **subscriptions, not API keys**. It does this by running each company's official
 command line tool, signed in with your account.
 
