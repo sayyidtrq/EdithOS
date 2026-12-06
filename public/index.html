@@ -16,6 +16,7 @@
   <nav class="nav">
     <button class="nav-row" data-view="chat" data-icon="chat">Chat</button>
     <button class="nav-row" data-view="team" data-icon="team">Team</button>
+    <button class="nav-row" data-view="memory" data-icon="brain">Memory</button>
     <button class="nav-row" data-view="projects" data-icon="folder">Projects</button>
     <button class="nav-row" data-view="sessions" data-icon="sessions">Sessions</button>
     <button class="nav-row" data-view="usage" data-icon="usage">Usage</button>
@@ -41,6 +42,7 @@
       <span class="grow"></span>
       <button id="limitWarn" class="chip warn-chip" hidden></button>
       <select id="accessSel" class="select" aria-label="What the AI may do in this chat"></select>
+      <button id="memBtn" class="icon-btn toggle" data-icon="brain" aria-label="Shared memory"></button>
       <button id="folderBtn" class="chip" title="Folder this chat works in"></button>
       <button id="chatMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Chat actions"></button>
       <button id="sideBtn" class="icon-btn" data-icon="panel" title="Side chat (Ctrl+\)" aria-label="Side chat"></button>
@@ -86,6 +88,7 @@
       </div>
       <span class="grow"></span>
       <select id="teamAccess" class="select" aria-label="What the AIs may do"></select>
+      <button id="teamMemBtn" class="icon-btn toggle" data-icon="brain" aria-label="Shared memory"></button>
       <button id="teamFolder" class="chip" title="Folder the team works in"></button>
       <button id="teamMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Team actions"></button>
       <button id="teamNew" class="btn" data-icon="plus">New team</button>
@@ -111,6 +114,29 @@
         </div>
       </div>
     </form>
+  </section>
+
+  <!-- MEMORY -->
+  <section id="view-memory" class="view scroll">
+    <header class="page-head">
+      <h1>Memory</h1>
+      <p>What every AI knows about you. Saved by you, or by an AI when you tell it something lasting</p>
+    </header>
+    <form id="memForm" class="mem-add">
+      <input id="memInput" class="input" placeholder="Something every AI should know, like: I write my tools in TypeScript" aria-label="New memory" maxlength="1000">
+      <select id="memCat" class="select" aria-label="Kind"></select>
+      <button class="btn primary" type="submit">Save</button>
+    </form>
+    <div class="mem-tools">
+      <label class="search"><span data-icon="search"></span><input id="memSearch" type="search" placeholder="Search memory" aria-label="Search memory"></label>
+      <span id="memCount" class="muted"></span>
+    </div>
+    <ul id="memList" class="sess-list mem-list"></ul>
+    <section id="memMcp" class="mem-mcp">
+      <h2 class="section-title">Let the tools use it directly</h2>
+      <p class="muted">Chats in this app already get your memories. To let Claude Code, Codex and Antigravity read and save memories on their own, outside this app too, run each command once in a terminal. It adds the shared memory server to that tool's settings</p>
+      <div id="memMcpCmds" class="cmds"></div>
+    </section>
   </section>
 
   <!-- PROJECTS -->

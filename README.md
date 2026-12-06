@@ -13,6 +13,12 @@ One local app for all your AI subscriptions. It runs only on your computer and i
 - **Live typing:** answers appear as they are written (Claude and Gemini stream text; ChatGPT shows each finished part).
 - **Low limit warning:** after an answer the app checks that AI's plan, at most every 10 minutes. Under 20% left on
   any limit, a warning shows in the chat bar.
+- **Shared memory:** facts and preferences every AI can use, in `data/app.db` (SQLite with full-text search).
+  With memory on (the brain button, on by default), each prompt carries your profile and the memories that match
+  it, and an AI saves new ones by ending its answer with `[remember: ...]`. Manage them on the Memory page or with
+  `/remember fact`. `mcp/memory-server.js` is an MCP server with `save_memory`, `search_memory`,
+  `get_user_context` and `delete_memory`, so Claude Code, Codex and Antigravity can use the same memory on their
+  own. The Memory page shows the one-line command to add it to each tool.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.
