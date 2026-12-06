@@ -2246,7 +2246,9 @@ const thumbUrl = (f) => f.preview || (/[\\/]\.ai-attachments[\\/]/.test(f.path) 
 
 function viewImage(src, name) {
   const d = $("#imgDlg");
-  $("#imgView").src = src; $("#imgView").alt = name || ""; $("#imgName").textContent = name || "";
+  $("#imgView") && $("#imgView").remove();
+  const img = Object.assign(document.createElement("img"), { id: "imgView", src, alt: name || "" });
+  d.prepend(img); $("#imgName").textContent = name || "";
   d.showModal();
 }
 $("#imgDlg").addEventListener("click", (e) => { if (e.target.id !== "imgName") $("#imgDlg").close(); });
