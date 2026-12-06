@@ -5,6 +5,9 @@ One local app for all your AI subscriptions. It runs only on your computer and i
 - **Chat:** pick an AI (Claude, ChatGPT, Gemini) and a model, then chat. You can switch AI in the
   middle of a chat, and the new one sees the earlier messages. For example, plan with Claude Opus, then
   switch to ChatGPT to write the code.
+- **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
+  menu (a delete can be undone for a few seconds); saved prompt templates in the message box (`/templates`);
+  and **Ask another AI** under each answer, to ask someone else the same thing or have an AI review it.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.

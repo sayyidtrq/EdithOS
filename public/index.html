@@ -22,6 +22,7 @@
   </nav>
   <button id="newChat" class="new-chat" data-icon="plus">New chat</button>
   <div class="side-label">Chats</div>
+  <label class="search"><span data-icon="search"></span><input id="chatSearch" type="search" placeholder="Search" aria-label="Search chats"></label>
   <ul id="chatList" class="chat-list"></ul>
   <div class="side-foot">Saved in this browser</div>
 </aside>
@@ -40,6 +41,7 @@
       <span class="grow"></span>
       <select id="accessSel" class="select" aria-label="What the AI may do in this chat"></select>
       <button id="folderBtn" class="chip" title="Folder this chat works in"></button>
+      <button id="chatMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Chat actions"></button>
       <button id="sideBtn" class="icon-btn" data-icon="panel" title="Side chat (Ctrl+\)" aria-label="Side chat"></button>
     </header>
     <div id="chatInfo" class="info"></div>
@@ -64,6 +66,7 @@
       <div class="box">
         <textarea id="chatInput" rows="1" placeholder="Message Claude" aria-label="Message"></textarea>
         <div class="box-foot">
+          <button type="button" id="tplBtn" class="foot-btn" data-icon="bookmark" title="Saved prompts">Templates</button>
           <span class="keys"><kbd>/</kbd> commands <kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="submit" id="chatSend" class="send" data-icon="send" aria-label="Send"></button>
         </div>
@@ -81,6 +84,7 @@
       <span class="grow"></span>
       <select id="teamAccess" class="select" aria-label="What the AIs may do"></select>
       <button id="teamFolder" class="chip" title="Folder the team works in"></button>
+      <button id="teamMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Team actions"></button>
       <button id="teamNew" class="btn" data-icon="plus">New team</button>
     </header>
     <div class="team-setup">
