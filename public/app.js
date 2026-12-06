@@ -37,6 +37,12 @@ const ICONS = {
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
+  pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  ask: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
   team: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
@@ -363,15 +369,27 @@ async function flushChats() {
     else { savedJson.delete(c.id); toast(r.error || "Couldn't save the chat"); }
   }
 }
-// Only an explicit delete removes a chat from the database.
-async function deleteChat(c) {
+// Only an explicit delete removes a chat from the database. It waits a few seconds, so it can be undone.
+const pendingDeletes = new Map(); // chat id -> {timer, commit}
+function deleteChat(c) {
+  const at = chats.indexOf(c);
   chats = chats.filter((x) => x !== c);
   if (activeChat === c) activeChat = draft();
   if (teamChat === c) { teamChat = teamDraft(); renderTeam(); }
-  if (chatStore === "browser") saveChats();
-  else { savedJson.delete(c.id); await post("/api/chats/delete", { id: c.id }); bus && bus.postMessage({ type: "deleted", id: c.id }); }
-  renderChatList(); renderChat(); toast("Chat deleted");
+  renderChatList(); renderChat();
   if (SIDE) renderSideChats();
+  const commit = () => {
+    pendingDeletes.delete(c.id);
+    if (chatStore === "browser") saveChats();
+    else { savedJson.delete(c.id); post("/api/chats/delete", { id: c.id }); bus && bus.postMessage({ type: "deleted", id: c.id }); }
+  };
+  pendingDeletes.set(c.id, { timer: setTimeout(commit, 6500), commit, c });
+  toastAction(`Deleted "${clipText(c.title || "Untitled", 32)}"`, "Undo", () => {
+    const d = pendingDeletes.get(c.id); if (!d) return;
+    clearTimeout(d.timer); pendingDeletes.delete(c.id);
+    chats.splice(Math.min(at, chats.length), 0, c);
+    renderChatList(); if (SIDE) renderSideChats(); toast("Chat restored");
+  });
 }
 
 async function loadChats() {
@@ -442,23 +460,27 @@ function openChat(c) {
 
 function renderChatList() {
   const ul = $("#chatList"); ul.innerHTML = "";
-  for (const c of chats) {
+  let list = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
+  const hits = new Map();
+  if (chatQuery) list = list.filter((c) => { const h = chatMatch(c, chatQuery); if (h) hits.set(c, h); return !!h; });
+  if (chatQuery && !list.length) ul.innerHTML = `<li class="empty">No chats match</li>`;
+  for (const c of list) {
     const li = document.createElement("li");
     if (c === activeChat || c === teamChat) li.className = "on";
     const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
     if (c.team) li.insertAdjacentHTML("beforeend", `<span class="logo team-logo" title="Team">${icon("team")}</span>`);
     else li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
-    li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}</span>`);
+    const snip = hits.get(c) && hits.get(c).snippet;
+    li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}${snip ? `<span class="snip">${esc(snip)}</span>` : ""}</span>`);
+    if (snip) li.classList.add("hit");
+    if (c.pinned) li.insertAdjacentHTML("beforeend", `<span class="pin" title="Pinned">${icon("pin")}</span>`);
     // Answering now (here or in the other pane), or answered while you were in another chat.
     if (c.pending || busyElsewhere.has(c.id)) li.insertAdjacentHTML("beforeend", `<span class="light live" title="Answering" style="--pc:${esc((byId[(c.pending || {}).provider] || {}).color || "var(--accent)")}"></span>`);
     else if (c.unread) li.insertAdjacentHTML("beforeend", `<span class="unread" title="New answer"></span>`);
-    const del = document.createElement("button");
-    del.className = "del"; del.title = "Delete chat"; del.setAttribute("aria-label", "Delete chat"); del.innerHTML = icon("x");
-    del.onclick = (e) => {
-      e.stopPropagation();
-      deleteChat(c);
-    };
-    li.appendChild(del);
+    const more = document.createElement("button");
+    more.className = "del"; more.title = "Rename, pin, export or delete"; more.setAttribute("aria-label", "Chat actions"); more.innerHTML = icon("more");
+    more.onclick = (e) => { e.stopPropagation(); chatMenu(more, c); };
+    li.appendChild(more);
     li.onclick = () => (c.team ? openTeam(c) : (openChat(c), showView("chat")));
     ul.appendChild(li);
   }
@@ -556,6 +578,12 @@ function messageEl(m) {
   const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy";
   cp.onclick = () => copyText(m.content);
   tools.append(cp);
+  if (!m.fromSession) {
+    const other = document.createElement("button"); other.innerHTML = icon("ask") + "Ask another AI";
+    other.title = "Ask someone else the same thing, or have an AI review this answer";
+    other.onclick = () => askOtherMenu(other, m);
+    tools.append(other);
+  }
   el.append(tools);
   return el;
 }
@@ -739,6 +767,7 @@ const COMMANDS = [
   { c: "/sessions", d: "Open a session you already have" },
   { c: "/usage", d: "Usage and plan limits" },
   { c: "/skills", a: "filter", d: "Skills and commands you can run", arg: true },
+  { c: "/templates", d: "Saved prompts" },
   { c: "/help", d: "Show all commands" },
 ];
 
@@ -879,6 +908,7 @@ function runCommand(cmd, arg) {
     case "/usage": showView("usage"); return true;
     case "/skills": input.value = "/skills " + arg; afterInput(); loadSkills(); return true;
     case "/help": input.value = "/"; afterInput(); return true;
+    case "/templates": templateMenu($("#tplBtn")); return true;
   }
   return false;
 }
@@ -1878,7 +1908,174 @@ if (!SIDE) {
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "\\") { e.preventDefault(); toggleSide(); } });
 }
 // A pane closing mid-answer: tell the other pane the chat is free again.
-window.addEventListener("pagehide", () => { for (const c of chats) if (c.pending) announceBusy(c, false); });
+window.addEventListener("pagehide", () => {
+  for (const c of chats) if (c.pending) announceBusy(c, false);
+  for (const [id, d] of pendingDeletes) {
+    clearTimeout(d.timer);
+    if (chatStore === "server") fetch("/api/chats/delete", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  }
+});
+
+// ---------- menus, chat tools, templates ----------
+
+// A small popover menu under a button. items: {label, icon?, logo?, onClick, danger?, sub?} or "-" for a divider.
+let openMenu = null;
+function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; } }
+function showMenu(anchor, items, { align = "left" } = {}) {
+  const wasOpen = openMenu && openMenu.anchor === anchor;
+  closeMenu();
+  if (wasOpen) return;
+  const m = document.createElement("div"); m.className = "menu"; m.setAttribute("role", "menu"); m.anchor = anchor;
+  for (const it of items) {
+    if (it === "-") { m.insertAdjacentHTML("beforeend", `<div class="menu-sep"></div>`); continue; }
+    if (it.heading) { m.insertAdjacentHTML("beforeend", `<div class="menu-head">${esc(it.heading)}</div>`); continue; }
+    const row = document.createElement("div"); row.className = "menu-row";
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem");
+    b.className = "menu-item" + (it.danger ? " danger" : "");
+    if (it.logo) b.append(logo(it.logo)); else if (it.icon) b.insertAdjacentHTML("beforeend", icon(it.icon));
+    b.append(Object.assign(document.createElement("span"), { textContent: it.label }));
+    if (it.sub) b.insertAdjacentHTML("beforeend", `<span class="menu-sub">${esc(it.sub)}</span>`);
+    b.onclick = () => { closeMenu(); it.onClick(); };
+    row.append(b);
+    if (it.remove) {
+      const x = document.createElement("button"); x.type = "button"; x.className = "menu-x"; x.title = it.removeTitle || "Remove"; x.innerHTML = icon("x");
+      x.onclick = (e) => { e.stopPropagation(); closeMenu(); it.remove(); };
+      row.append(x);
+    }
+    m.append(row);
+  }
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  const left = align === "right" ? r.right - w : r.left;
+  m.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + "px";
+  m.style.top = (r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4) + "px";
+  openMenu = m;
+  const first = $(".menu-item", m); if (first) first.focus();
+}
+document.addEventListener("pointerdown", (e) => { if (openMenu && !openMenu.contains(e.target) && !openMenu.anchor.contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", (e) => {
+  if (!openMenu) return;
+  if (e.key === "Escape") { const a = openMenu.anchor; closeMenu(); a.focus(); return; }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const items = $(".menu-item", openMenu), i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+  }
+});
+
+// Rename, pin, export and delete, for a chat or a team run.
+function chatMenu(anchor, c) {
+  showMenu(anchor, [
+    { label: "Rename", icon: "pencil", onClick: async () => {
+      const v = await askText({ title: "Rename chat", value: c.title || "", ok: "Rename", check: (t) => (t.trim() ? "" : "Type a name") });
+      if (v === null) return;
+      c.title = v.trim().slice(0, 80);
+      if (chats.includes(c)) saveChats();
+      renderChatList(); if (c === teamChat) renderTeamBar();
+    } },
+    { label: c.pinned ? "Unpin" : "Pin to the top", icon: "pin", onClick: () => { c.pinned = !c.pinned || undefined; if (chats.includes(c)) saveChats(); renderChatList(); } },
+    { label: "Export as Markdown", icon: "download", onClick: () => exportChat(c) },
+    "-",
+    { label: "Delete", icon: "x", danger: true, onClick: () => deleteChat(c) },
+  ], { align: "right" });
+}
+
+function chatMarkdown(c) {
+  const lines = [`# ${c.title || "Untitled"}`, "", `${new Date(c.at).toLocaleString()} · ${c.cwd ? `Folder: ${c.cwd}` : "Temp folder"}`, ""];
+  for (const m of c.messages) {
+    if (m.role === "user") lines.push("## You", "", m.content, "");
+    else if (m.role === "note") lines.push(`> ${m.content}`, "");
+    else if (m.role === "assistant") {
+      const p = byId[m.provider] || { name: m.provider };
+      const stage = m.stage === "merge" ? " · merged answer" : m.stage === "relay" ? ` · relay step ${m.step + 1}` : "";
+      lines.push(`## ${p.name}${m.model ? ` (${modelLabel(p, m.model)})` : ""}${stage}`, "", m.error ? `Error: ${m.content}` : m.content, "");
+    }
+  }
+  return lines.join("\n");
+}
+function exportChat(c) {
+  if (!c.messages.length) { toast("Nothing to export yet"); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([chatMarkdown(c)], { type: "text/markdown;charset=utf-8" }));
+  a.download = (c.title || "chat").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) + ".md";
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("#chatMenuBtn").onclick = (e) => {
+  if (!chats.includes(activeChat)) { toast("Send a message first"); return; }
+  chatMenu(e.currentTarget, activeChat);
+};
+$("#teamMenuBtn").onclick = (e) => {
+  if (!chats.includes(teamChat)) { toast("Ask the team something first"); return; }
+  chatMenu(e.currentTarget, teamChat);
+};
+
+// Search the chat list: titles and everything said in the chats.
+let chatQuery = "";
+$("#chatSearch").addEventListener("input", (e) => { chatQuery = e.target.value.trim().toLowerCase(); renderChatList(); });
+$("#chatSearch").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; chatQuery = ""; renderChatList(); } });
+function chatMatch(c, q) {
+  if ((c.title || "").toLowerCase().includes(q)) return { snippet: "" };
+  for (const m of c.messages) {
+    if (m.role !== "user" && m.role !== "assistant") continue;
+    const t = String(m.content), i = t.toLowerCase().indexOf(q);
+    if (i >= 0) return { snippet: (i > 24 ? "…" : "") + t.slice(Math.max(0, i - 24), i + q.length + 48).replace(/\s+/g, " ") };
+  }
+  return null;
+}
+
+// Saved prompts you reuse, kept in this browser (shared by both panes).
+let templates = store.get("templates", []);
+function templateMenu(anchor) {
+  const items = templates.map((t, i) => ({
+    label: t.name, sub: clipText(t.text.replace(/\s+/g, " "), 40), icon: "bookmark",
+    onClick: () => { input.value = t.text; afterInput(); input.setSelectionRange(input.value.length, input.value.length); },
+    remove: () => { templates.splice(i, 1); store.set("templates", templates); toast(`Removed "${t.name}"`); }, removeTitle: "Remove this template",
+  }));
+  if (!items.length) items.push({ heading: "No templates yet" });
+  items.push("-", { label: "Save this message as a template", icon: "plus", onClick: async () => {
+    const text = input.value.trim();
+    if (!text) { toast("Type the prompt first, then save it"); input.focus(); return; }
+    const name = await askText({ title: "Save as a template", help: clipText(text.replace(/\s+/g, " "), 120), placeholder: "Review this code", ok: "Save", check: (v) => (v.trim() ? "" : "Give it a name") });
+    if (name === null) return;
+    templates = [{ name: name.trim().slice(0, 60), text }, ...templates.filter((t) => t.name !== name.trim())];
+    store.set("templates", templates); toast(`Saved "${name.trim()}"`);
+  } });
+  showMenu(anchor, items);
+}
+$("#tplBtn").onclick = (e) => templateMenu(e.currentTarget);
+window.addEventListener("storage", (e) => { if (e.key === "templates") templates = store.get("templates", []); });
+
+// "Ask another AI" on an answer: the same prompt to someone else, or a review of this answer.
+function askOtherMenu(anchor, m) {
+  const i = activeChat.messages.indexOf(m);
+  const prompt = [...activeChat.messages.slice(0, i)].reverse().find((x) => x.role === "user");
+  const from = (byId[m.provider] || { name: m.provider }).name;
+  const others = providers.filter((p) => p.installed);
+  const items = [];
+  if (prompt) {
+    items.push({ heading: "Ask the same thing" });
+    for (const p of others.filter((p) => p.id !== m.provider)) items.push({ label: `Ask ${p.name} instead`, logo: p, onClick: () => quickAsk(p, prompt.content) });
+  }
+  items.push({ heading: `Review ${from}'s answer` });
+  for (const p of others) items.push({ label: p.id === m.provider ? `${p.name} checks its own answer` : `${p.name} reviews it`, logo: p, onClick: () => quickAsk(p, `Review the answer above from ${from}. Point out mistakes, weak spots and anything missing, then give a corrected answer if it needs one.`) });
+  showMenu(anchor, items);
+}
+function quickAsk(p, text) {
+  if (activeChat.pending || busyElsewhere.has(activeChat.id)) { toast("Wait for the answer in progress"); return; }
+  setCurrent(p.id);
+  sendChat(text);
+}
+
+// Toast with an action, like Undo. Returns nothing; the action runs if clicked before it hides.
+function toastAction(msg, label, action, ms = 6000) {
+  const t = $("#toast");
+  t.innerHTML = ""; t.append(Object.assign(document.createElement("span"), { textContent: msg }));
+  const b = document.createElement("button"); b.className = "toast-btn"; b.textContent = label;
+  b.onclick = () => { t.hidden = true; clearTimeout(toastTimer); action(); };
+  t.append(b); t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms);
+}
 
 // ---------- start ----------
 
