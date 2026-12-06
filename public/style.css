@@ -362,3 +362,25 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 
 .select.warn { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 
+
+/* ---------- side chat ---------- */
+.side-resize { width: 4px; flex: none; cursor: col-resize; background: var(--line); transition: background-color .15s var(--ease); }
+.side-resize:hover { background: var(--accent); }
+.side-pane { flex: none; display: flex; flex-direction: column; min-width: 320px; background: var(--bg); }
+.side-pane-head { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.side-pane iframe { flex: 1; border: 0; width: 100%; background: var(--bg); }
+#sideBtn.on { background: var(--raised); color: var(--ink); }
+.unread { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; margin-right: 6px; }
+.chat-list .light { margin-right: 6px; }
+.side-bar { display: none; }
+/* inside the frame: only the chat, packed tighter */
+.in-side .side, .in-side #sideBtn, .in-side .nav { display: none; }
+.in-side .side-bar { display: flex; padding: 8px 12px 0; }
+.in-side .side-bar .select { flex: 1; min-width: 0; }
+.in-side .bar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; height: auto; }
+.in-side .bar .grow { display: none; }
+.in-side .messages { padding: 16px 12px 8px; }
+.in-side .composer { padding: 8px 12px 12px; }
+.in-side .keys { display: none; }
+.in-side .live-panel { right: 12px; width: calc(100% - 24px); }
+.in-side .start { margin-top: 24px; }
