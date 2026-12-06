@@ -5,7 +5,13 @@ One local app for all your AI subscriptions. It runs only on your computer and i
 - **Chat:** pick an AI (Claude, ChatGPT, Gemini) and a model, then chat. You can switch AI in the
   middle of a chat, and the new one sees the earlier messages. For example, plan with Claude Opus, then
   switch to ChatGPT to write the code.
-- **Compare:** send one prompt to every AI you pick and see the answers side by side.
+- **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
+  - **Side by side:** each answers on its own.
+  - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.
+  - **Answer, then merge:** each answers, then the lead compares the answers and writes one.
+
+  Team runs are saved in the chat list. Follow-ups go to the whole team with what was said before, and any
+  answer can continue as a normal chat. The team has its own folder and access level.
   "Continue in chat" turns any answer into a chat.
 - **Sessions:** each chat keeps a real session in every AI's own tool. The bar above the chat shows them;
   click one to copy the terminal command that continues it. The Sessions page lists the sessions you
@@ -35,7 +41,7 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   | `/folder path` | Set the folder this chat works in |
   | `/new` | New chat |
   | `/side` | Open or close the side chat |
-  | `/compare prompt` | Send one prompt to every AI |
+  | `/team prompt` | Ask several AIs at once, in one page |
   | `/sessions` | Open a session you already have |
   | `/usage` | Usage and plan limits |
   | `/skills` | Claude's skills and commands. Pick one to run it |
@@ -126,7 +132,7 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
 
 ## Good to know
 
-- **Usage limits:** each prompt uses your normal subscription limits. Compare uses all of them at once.
+- **Usage limits:** each prompt uses your normal subscription limits. A team run uses each member's limits, and the merge or relay steps use the lead's again.
 - **Terms of service:** this uses each company's own official tool, signed in as you, for prompts you
   type yourself. That's what these tools are made for. Don't share the app with other people, don't run
   it on a server, and don't make it run jobs on its own. Subscriptions are for personal use, and Google
@@ -141,7 +147,7 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
 - **Live activity:** while an AI works, a panel over the chat shows its session id and each step (thinking,
   files it reads, commands it runs, text as it arrives). It closes when the answer is in, and the answer goes
   into the chat. **Stop** ends the tool right away; **Hide** keeps it working out of sight ("Show activity"
-  brings the panel back). Compare shows the same steps in each column.
+  brings the panel back). The Team page shows the same steps in each column.
 - **Chat memory:** each chat keeps a real session with every AI you use in it, so only new messages are sent.
   When you switch AI, the new one gets the earlier messages once, and later only what it missed.
   If a session is gone (for example, deleted in the tool), the app starts a new one and sends the chat again.
@@ -159,7 +165,7 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   - **Full access:** no permission checks at all (Claude `bypassPermissions`, Codex
     `--dangerously-bypass-approvals-and-sandbox`, Gemini `--dangerously-skip-permissions`). The AI can run any
     command and change or delete any file your account can reach. The app asks before turning it on, and it only
-    applies to that chat. Compare always uses standard access.
+    applies to that chat. A team has its own access menu.
 - **Projects and safety:** the app only reads and writes files inside the project folders you added (listed in
   `data/projects.json`) and the temp folder. Paths that leave a project, also through links, are refused.
   It won't open programs or scripts with their default app (only "Show in folder"). If a file changed on disk

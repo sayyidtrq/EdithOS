@@ -888,7 +888,7 @@ const server = http.createServer(async (req, res) => {
         access: ["standard", "edit", "full"].includes(access) ? access : "standard",
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
-      const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+      const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: ["compare", "team"].includes(kind) ? kind : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
       if (!body.stream) {
         const out = await ask(p, safeModel, clean, opts);
         log(out);
