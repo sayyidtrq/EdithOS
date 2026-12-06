@@ -91,7 +91,8 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "events": "claude-stream"
     },
     {
       "id": "chatgpt",
@@ -155,7 +156,8 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "events": "codex-json"
     },
     {
       "id": "gemini",
@@ -169,13 +171,13 @@
         "-p",
         "{prompt}",
         "--output-format",
-        "json"
+        "stream-json"
       ],
       "resumeArgs": [
         "-p",
         "{prompt}",
         "--output-format",
-        "json",
+        "stream-json",
         "--conversation",
         "{session}"
       ],
@@ -184,10 +186,10 @@
         "{model}"
       ],
       "promptVia": "arg",
-      "output": "json",
-      "textField": "response",
-      "sessionField": "conversation_id",
-      "usageField": "usage",
+      "output": "jsonl",
+      "textField": "result.response",
+      "sessionField": "result.conversation_id",
+      "usageField": "result.usage",
       "resumeHint": "agy --conversation {session}",
       "usageCommand": [
         "usage"
@@ -225,7 +227,9 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "errorField": "result.error",
+      "events": "agy-stream"
     }
   ]
 }

@@ -122,8 +122,8 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .msg { margin: 0 0 24px; }
 .msg.user { display: flex; justify-content: flex-end; }
 .msg.user .bubble { background: var(--raised); border-radius: 16px 16px 4px 16px; padding: 12px 16px; max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 22px; }
-.msg.ai .who { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--ink); font-weight: 500; }
-.msg.ai .who .m { color: var(--ink-3); font-weight: 400; font-size: 13px; }
+.msg.ai .who, .live-head .who { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--ink); font-weight: 500; }
+.msg.ai .who .m, .live-head .who .m { color: var(--ink-3); font-weight: 400; font-size: 13px; }
 .msg.ai .body { padding-left: 28px; line-height: 22px; overflow-wrap: anywhere; }
 .msg.ai.err .body { color: var(--err); white-space: pre-wrap; font: 13px/20px var(--mono); }
 .msg.note { display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
@@ -132,7 +132,37 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .tools button { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); transition: color .15s var(--ease); }
 .tools button:hover { color: var(--ink); }
 .tools .ico { width: 14px; height: 14px; }
-.running { display: flex; align-items: center; gap: 8px; padding-left: 28px; }
+.running { display: flex; align-items: center; gap: 8px; padding-left: 28px; min-width: 0; }
+.running .last-step { flex: 1; min-width: 0; color: var(--ink-3); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.link { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--ink-2); font-size: 13px; flex: none; }
+.link:hover { background: var(--raised); color: var(--ink); }
+
+/* live activity: floats over the chat while an AI works */
+#view-chat { position: relative; }
+.live-panel { position: absolute; right: 24px; bottom: 112px; width: min(400px, calc(100% - 48px)); max-height: min(480px, calc(100% - 200px)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow-pop); z-index: 5; animation: pop .2s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(8px); } }
+.live-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.live-head .who { margin: 0; min-width: 0; }
+.live-timer { display: flex; align-items: center; gap: 8px; }
+.live-session { display: block; text-align: left; padding: 8px 16px; font-size: 12px; line-height: 16px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.live-session:hover { color: var(--ink); }
+.steps { list-style: none; margin: 0; padding: 4px 16px 12px; overflow-y: auto; flex: 1; min-height: 64px; display: flex; flex-direction: column; gap: 8px; }
+.step { display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.step .t { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.step.k-tool .t { font-family: var(--mono); font-size: 12px; }
+.step.k-text .t { color: var(--ink); }
+.step.k-warn .t { color: var(--err); }
+.step .d { grid-column: 2; font-size: 12px; line-height: 16px; color: var(--ink-3); overflow-wrap: anywhere; }
+.mark { width: 16px; height: 20px; position: relative; }
+.mark::after { content: ""; position: absolute; left: 5px; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: .5; }
+.mark.active::after { background: var(--accent); opacity: 1; animation: breathe 1.2s ease-in-out infinite; }
+.mark.done::after { background: var(--ink-3); opacity: .8; }
+.mark.fail::after { background: var(--err); opacity: 1; }
+.live-foot { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-top: 1px solid var(--line); font-size: 12px; }
+.live-foot .btn { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) { .live-panel { right: 12px; bottom: 104px; width: calc(100% - 24px); } }
+/* compare columns show the same steps while they wait */
+.col .steps { padding: 0; max-height: 240px; }
 
 .start { max-width: 760px; margin: 12vh auto 0; }
 .start h1 { font-size: 28px; line-height: 34px; }

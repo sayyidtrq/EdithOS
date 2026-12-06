@@ -38,6 +38,21 @@
     </header>
     <div id="chatInfo" class="info"></div>
     <div id="messages" class="messages"></div>
+    <aside id="live" class="live-panel" hidden aria-label="What the AI is doing">
+      <div class="live-head">
+        <div id="liveWho"></div>
+        <span class="grow"></span>
+        <span id="liveTimer" class="live-timer"></span>
+        <button type="button" id="liveHide" class="icon-btn" data-icon="minus" title="Hide. The answer still comes into the chat" aria-label="Hide"></button>
+      </div>
+      <button type="button" id="liveCopy" class="live-session mono" title="Copy the session id"><span id="liveSession"></span></button>
+      <ol id="liveSteps" class="steps"></ol>
+      <div class="live-foot">
+        <span class="muted">Closes when the answer is in</span>
+        <span class="grow"></span>
+        <button type="button" id="liveStop" class="btn" data-icon="stop">Stop</button>
+      </div>
+    </aside>
     <form id="chatForm" class="composer">
       <div id="slash" class="slash" role="listbox" hidden></div>
       <div class="box">
