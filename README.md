@@ -19,6 +19,11 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   `/remember fact`. `mcp/memory-server.js` is an MCP server with `save_memory`, `search_memory`,
   `get_user_context` and `delete_memory`, so Claude Code, Codex and Antigravity can use the same memory on their
   own. The Memory page shows the one-line command to add it to each tool.
+- **Google (personal agent):** Gmail, Calendar, Drive and Tasks for Gemini, through Google's own APIs with your own
+  OAuth client (no packages). Set it up on the Google page: add your Desktop app client JSON, sign in, then
+  Add to Gemini (runs `agy mcp add google-workspace ...`). Gemini can search and read mail, events, files and
+  tasks, save drafts and add tasks. **Sending email and creating events wait on the Google page until you approve
+  them.** Your client and sign-in stay in `data/`. Asking another AI about mail or your calendar offers Gemini.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.
