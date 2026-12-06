@@ -116,14 +116,20 @@ function run(command, args, stdin) {
 // ---------- asking ----------
 
 // The tools answer one prompt at a time, so for a chat we send the earlier messages along.
-function buildPrompt(messages) {
+// maxChars: tools that take the prompt as an argument hit the command line limit
+// (about 32,000 characters on Windows), so the oldest messages are left out when needed.
+function buildPrompt(messages, maxChars = Infinity) {
   const last = messages[messages.length - 1].content;
   if (messages.length === 1) return last;
-  const history = messages.slice(0, -1)
-    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
-    .join("\n\n");
-  return `This is an ongoing conversation. Earlier messages:\n\n${history}\n\nReply to the user's latest message:\n\n${last}`;
+  let earlier = messages.slice(0, -1).map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`);
+  const make = (cut) => `This is an ongoing conversation. Earlier messages${cut ? " (the oldest ones are left out)" : ""}:\n\n` +
+    `${earlier.join("\n\n")}\n\nReply to the user's latest message:\n\n${last}`;
+  let cut = false;
+  while (earlier.length && make(cut).length > maxChars) { earlier.shift(); cut = true; }
+  return earlier.length ? make(cut) : last;
 }
+
+const MAX_ARG_PROMPT = 30000;
 
 function parseOutput(p, out) {
   const text = out.trim();
@@ -136,17 +142,34 @@ function parseOutput(p, out) {
   return typeof v === "string" ? v.trim() : text;
 }
 
+// Turns a failed run into a short message: the tool's own error lines, plus sign-in help when it looks signed out.
+function explainFailure(p, r) {
+  let reason = "";
+  try { // tools with JSON output (like agy) put the error in the JSON
+    const out = r.out.trim();
+    const j = JSON.parse(out.slice(out.indexOf("{")));
+    if (j.error) reason = typeof j.error === "string" ? j.error : JSON.stringify(j.error);
+  } catch {}
+  const lines = (r.err || r.out).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .filter((l) => !/https?:\/\/\S{120,}/.test(l)); // drop long sign-in links
+  const errLines = [...new Set(lines.filter((l) => /^(error|fatal)\b|not supported|not signed|sign in|log ?in|auth/i.test(l)))];
+  const detail = reason || (errLines.length ? errLines.slice(-4) : lines.slice(-8)).join("\n");
+  const signedOut = /auth|sign ?in|log ?in|credential|unauthori[sz]ed|401/i.test(reason + "\n" + lines.join("\n"));
+  return `${p.name} stopped with an error (code ${r.code}).\n${detail}` + (signedOut ? `\n\nYou may need to sign in. ${p.login}` : "");
+}
+
 async function ask(p, model, messages) {
-  const prompt = buildPrompt(messages);
+  const viaArg = p.promptVia !== "stdin";
+  const prompt = buildPrompt(messages, viaArg ? MAX_ARG_PROMPT : Infinity);
+  if (viaArg && prompt.length > MAX_ARG_PROMPT) {
+    return { ok: false, ms: 0, error: `This message is too long for ${p.name} (${prompt.length.toLocaleString("en-US")} characters, the limit is ${MAX_ARG_PROMPT.toLocaleString("en-US")}). Make it shorter or pick another AI.` };
+  }
   const fill = (a) => a.replace("{model}", () => model).replace("{prompt}", () => prompt);
   const args = [...p.args.map(fill), ...(model ? p.modelArgs.map(fill) : [])];
-  const r = await run(p.command, args, p.promptVia === "stdin" ? prompt : "");
+  const r = await run(p.command, args, viaArg ? "" : prompt);
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
   if (r.timedOut) return { ok: false, ms: r.ms, error: `No answer after ${Math.round(TIMEOUT_MS / 1000)} seconds.` };
-  if (r.code !== 0) {
-    const tail = (r.err || r.out).trim().split("\n").slice(-15).join("\n");
-    return { ok: false, ms: r.ms, error: `${p.command} stopped with an error (code ${r.code}).\n${tail}\n\nIf you are not signed in: ${p.login}` };
-  }
+  if (r.code !== 0) return { ok: false, ms: r.ms, error: explainFailure(p, r) };
   try { return { ok: true, ms: r.ms, text: parseOutput(p, r.out) }; }
   catch (e) { return { ok: false, ms: r.ms, error: e.message }; }
 }
@@ -155,9 +178,16 @@ async function ask(p, model, messages) {
 async function listModels(p) {
   const r = await run(p.command, p.listModels, "");
   if (r.code !== 0) return { ok: false, error: (r.err || r.out || "Could not list models").trim().slice(0, 500) };
-  const ids = r.out.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0])
-    .filter((t) => t && /^[\w.:\-\/]+$/.test(t) && !/^(model|name|id|slug)s?:?$/i.test(t));
-  return { ok: true, models: [{ id: "", label: "Default" }, ...[...new Set(ids)].map((id) => ({ id, label: id }))] };
+  // Lines look like "model-id" or "model-id<tab or 2+ spaces>Label" (agy prints the second form).
+  const seen = new Set();
+  const models = [];
+  for (const line of r.out.split(/\r?\n/)) {
+    const [id, ...rest] = line.trim().split(/\t+|\s{2,}/);
+    if (!id || /\s/.test(id) || !/^[\w.:\-\/]+$/.test(id) || /^(model|name|id|slug)s?:?$/i.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, label: rest.join(" ").trim() || id });
+  }
+  return { ok: true, models: [{ id: "", label: "Default" }, ...models] };
 }
 
 // ---------- web server ----------
