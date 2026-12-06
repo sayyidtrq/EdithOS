@@ -32,12 +32,20 @@ You don't need all three. An AI that is not installed shows faded, and the other
 
 ## Start the app
 
-- **Windows:** double-click `start.bat`. Keep the black window open while you use the app.
-- **Mac or Linux:** run `node server.js` in this folder.
+- **PowerShell:** in this folder, run `.\start.ps1`. It opens the app in your browser.
+  - `.\start.ps1 -Port 5000` uses another port, `.\start.ps1 -NoBrowser` doesn't open the browser.
+  - Run `.\start.ps1 -Install` once to add an `aio` command to your PowerShell profile.
+    After that, type `aio` in any new PowerShell window.
+- **Windows, no terminal:** double-click `start.bat`. Keep the black window open while you use the app.
+- **Mac or Linux:** run `OPEN_BROWSER=1 node server.js` in this folder.
 
-Then go to http://127.0.0.1:4321
+The app is at http://127.0.0.1:4321. Press Ctrl+C in its window to stop it.
 
 Options: `PORT=5000` changes the port. `TIMEOUT_MS=600000` gives slow answers more time (the default is 5 minutes).
+`OPEN_BROWSER=1` opens the app in your browser when it starts.
+
+It is light: one small Node process with no packages (about 40 MB of memory), plain HTML, CSS and JavaScript,
+no build step, no web fonts and nothing loaded from the internet. The AI tools only run while they answer.
 
 ## Add a new AI
 
@@ -53,10 +61,26 @@ Open `providers.json`, copy one entry, change it, then restart the app. The fiel
 | `args` | Arguments for the tool. Use `{prompt}` where the prompt goes if `promptVia` is `arg` |
 | `modelArgs` | Arguments added when you pick a model. `{model}` is replaced with the model name |
 | `promptVia` | `stdin` (sent on standard input, best) or `arg` (put into `{prompt}`) |
-| `output` | `text` (use what the tool prints) or `json:field` (read that field from JSON output) |
+| `output` | `text` (use what the tool prints), `json` (one JSON object) or `jsonl` (one JSON event per line; the events are merged, later ones win) |
+| `textField` | For `json`/`jsonl`: where the answer is, for example `response` or `item.text` |
+| `errorField`, `errorFlag` | Optional. Where the tool puts its error (default `error`), and a yes/no field that marks a failed answer (for example `is_error`) |
 | `models` | Models in the dropdown. `""` means the tool's default. You can also type any model in the app ("Other model...") |
-| `listModels` | Optional. Arguments that make the tool print its models, for example `["models"]`. Adds a ↻ button |
+| `listModels` | Optional. Arguments that make the tool print its models, for example `["models"]`. Adds a refresh button |
 | `login` | Help text shown if the tool is missing or signed out |
+| `enabled` | Optional. `false` hides this AI without deleting its entry |
+
+Optional fields for extra features. Leave them out and the AI still works for chat and compare:
+
+| Field | What it means |
+|-------|---------------|
+| `sessionField` | Where the session id is in the output. With `resumeArgs`, a chat keeps one real session per AI |
+| `resumeArgs` | Arguments used instead of `args` to continue a session. `{session}` is replaced with its id |
+| `newSessionArgs` | Arguments added when a new session starts. `{name}` is replaced with the chat title |
+| `resumeHint` | The command to continue the session in a terminal, shown in the app, for example `claude --resume {session}` |
+| `usageField` | Where the token counts are in the output (`input_tokens`, `output_tokens`). Used by the Usage page |
+| `usageCommand`, `usageOutput` | Arguments that make the tool print your plan limits, and `text` or `json:field` for its output |
+| `skillsCommand`, `skillsField`, `commandsField` | Arguments that make the tool print its start-up info, and where the skill and command lists are in it |
+| `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index` |
 
 The logos in `public/logos/` are simple stand-ins. Put the official logo files there with the same names if you prefer.
 
@@ -67,13 +91,20 @@ The logos in `public/logos/` are simple stand-ins. Put the official logo files t
   type yourself. That's what these tools are made for. Don't share the app with other people, don't run
   it on a server, and don't make it run jobs on its own. Subscriptions are for personal use, and Google
   says automated or scheduled use needs an API key. The app does not log in to the chat websites.
-- **Safety:** each tool runs in an empty temporary folder (Codex in read-only mode), so it can't change
-  your files. The app only accepts connections from your own computer.
+- **Safety:** by default each tool runs in an empty temporary folder (Codex in read-only mode), so it can't
+  change your files. The app only accepts connections from your own computer.
 - **Chats** are saved in your browser only. Clearing browser data deletes them.
 - **Speed:** these tools are coding assistants, so they take a few seconds to start (often 5 to 20 seconds).
   Answers show up when they're complete. Live typing is not supported yet.
-- **Chat memory:** the tools answer one message at a time, so the app sends the earlier messages with each
-  new one. Very long chats get slower and use more of your limits. Start a new chat when the topic changes.
+- **Chat memory:** each chat keeps a real session with every AI you use in it, so only new messages are sent.
+  When you switch AI, the new one gets the earlier messages once, and later only what it missed.
+  If a session is gone (for example, deleted in the tool), the app starts a new one and sends the chat again.
+- **Folders:** a chat runs in an empty temp folder unless you pick a folder for it. In your own folder the AI can
+  read your files, and each tool uses its own permission settings: Codex stays read-only, Claude follows your
+  Claude Code permission settings (anything that would need your approval is refused), and Gemini's default
+  "auto" mode can edit files.
+- **Usage log:** every answer adds one line (time, AI, model, seconds, tokens) to `data/usage.jsonl` on this
+  computer. Your prompts and answers are not stored there. Delete the file to clear it.
 
 - **ChatGPT models:** with a ChatGPT sign-in, Codex only allows some models. If "Default" fails with
   "model is not supported", pick GPT-6 Luna, or change the `model =` line in `%USERPROFILE%\.codex\config.toml`.
