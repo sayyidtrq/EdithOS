@@ -9,10 +9,28 @@
       "color": "#D97757",
       "logo": "logos/claude.svg",
       "command": "claude",
-      "args": ["-p", "--output-format", "stream-json", "--verbose"],
-      "resumeArgs": ["-p", "--output-format", "stream-json", "--verbose", "--resume", "{session}"],
-      "newSessionArgs": ["-n", "{name}"],
-      "modelArgs": ["--model", "{model}"],
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "resumeArgs": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--resume",
+        "{session}"
+      ],
+      "newSessionArgs": [
+        "-n",
+        "{name}"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
       "promptVia": "stdin",
       "output": "jsonl",
       "textField": "result",
@@ -23,17 +41,57 @@
       "skillsField": "skills",
       "commandsField": "slash_commands",
       "resumeHint": "claude --resume {session}",
-      "usageCommand": ["-p", "/usage", "--output-format", "json", "--no-session-persistence"],
+      "usageCommand": [
+        "-p",
+        "/usage",
+        "--output-format",
+        "json",
+        "--no-session-persistence"
+      ],
       "usageOutput": "json:result",
-      "skillsCommand": ["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"],
+      "skillsCommand": [
+        "-p",
+        "/usage",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence"
+      ],
       "sessionList": "claude-projects",
       "models": [
-        { "id": "opus", "label": "Opus" },
-        { "id": "sonnet", "label": "Sonnet" },
-        { "id": "haiku", "label": "Haiku" },
-        { "id": "", "label": "Default" }
+        {
+          "id": "claude-opus-5-5",
+          "label": "Opus 5.5"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "label": "Sonnet 5.5"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "label": "Haiku 5.5"
+        },
+        {
+          "id": "claude-fable-5-2",
+          "label": "Fable 5.2 (needs usage credits)"
+        },
+        {
+          "id": "",
+          "label": "Default"
+        }
       ],
-      "login": "Run: claude   then sign in with your Claude account"
+      "login": "Run: claude   then sign in with your Claude account",
+      "effortArgs": [
+        "--effort",
+        "{effort}"
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "id": "chatgpt",
@@ -43,9 +101,28 @@
       "color": "#10A37F",
       "logo": "logos/chatgpt.svg",
       "command": "codex",
-      "args": ["exec", "-", "--skip-git-repo-check", "--sandbox", "read-only", "--json"],
-      "resumeArgs": ["exec", "resume", "{session}", "-", "--skip-git-repo-check", "--json", "-c", "sandbox_mode='read-only'"],
-      "modelArgs": ["-m", "{model}"],
+      "args": [
+        "exec",
+        "-",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "read-only",
+        "--json"
+      ],
+      "resumeArgs": [
+        "exec",
+        "resume",
+        "{session}",
+        "-",
+        "--skip-git-repo-check",
+        "--json",
+        "-c",
+        "sandbox_mode='read-only'"
+      ],
+      "modelArgs": [
+        "-m",
+        "{model}"
+      ],
       "promptVia": "stdin",
       "output": "jsonl",
       "textField": "item.text",
@@ -54,11 +131,31 @@
       "resumeHint": "codex resume {session}",
       "sessionList": "codex-index",
       "models": [
-        { "id": "gpt-6-luna", "label": "GPT-6 Luna" },
-        { "id": "gpt-5.6-luna", "label": "GPT-5.6 Luna" },
-        { "id": "", "label": "Default" }
+        {
+          "id": "gpt-6-luna",
+          "label": "GPT-6 Luna"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "label": "GPT-5.6 Luna"
+        },
+        {
+          "id": "",
+          "label": "Default"
+        }
       ],
-      "login": "Run: codex login   then choose Sign in with ChatGPT"
+      "login": "Run: codex login   then choose Sign in with ChatGPT",
+      "effortArgs": [
+        "-c",
+        "model_reasoning_effort='{effort}'"
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "id": "gemini",
@@ -68,25 +165,67 @@
       "color": "#4285F4",
       "logo": "logos/gemini.svg",
       "command": "agy",
-      "args": ["-p", "{prompt}", "--output-format", "json"],
-      "resumeArgs": ["-p", "{prompt}", "--output-format", "json", "--conversation", "{session}"],
-      "modelArgs": ["--model", "{model}"],
+      "args": [
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "json"
+      ],
+      "resumeArgs": [
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "json",
+        "--conversation",
+        "{session}"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
       "promptVia": "arg",
       "output": "json",
       "textField": "response",
       "sessionField": "conversation_id",
       "usageField": "usage",
       "resumeHint": "agy --conversation {session}",
-      "usageCommand": ["usage"],
+      "usageCommand": [
+        "usage"
+      ],
       "sessionList": "agy-conversations",
       "models": [
-        { "id": "", "label": "Default" },
-        { "id": "gemini-4-carbon-medium", "label": "Gemini 4 Carbon" },
-        { "id": "gemini-4-neon-medium", "label": "Gemini 4 Neon" },
-        { "id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen" }
+        {
+          "id": "",
+          "label": "Default"
+        },
+        {
+          "id": "gemini-4-carbon-medium",
+          "label": "Gemini 4 Carbon"
+        },
+        {
+          "id": "gemini-4-neon-medium",
+          "label": "Gemini 4 Neon"
+        },
+        {
+          "id": "gemini-4-hydrogen-medium",
+          "label": "Gemini 4 Hydrogen"
+        }
       ],
-      "listModels": ["models"],
-      "login": "Run: agy   then sign in with the Google account that has your subscription"
+      "listModels": [
+        "models"
+      ],
+      "login": "Run: agy   then sign in with the Google account that has your subscription",
+      "effortArgs": [
+        "--effort",
+        "{effort}"
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     }
   ]
 }

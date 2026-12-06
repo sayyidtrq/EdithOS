@@ -49,6 +49,8 @@ function publicInfo(p) {
   const { id, name, company, goodFor, color, logo, models, login, command, resumeHint } = p;
   return {
     id, name, company, goodFor, color, logo, models, login, command, resumeHint,
+    efforts: p.effortArgs ? p.efforts || [] : [],
+    canLoadHistory: !!SESSION_HISTORY[p.sessionList],
     installed: !!findBin(command),
     canListModels: !!p.listModels,
     canResume: !!p.resumeArgs,
@@ -231,7 +233,7 @@ function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
   return earlier.length ? make(cut) : last;
 }
 
-async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "" } = {}) {
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "" } = {}) {
   const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
   const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
@@ -239,9 +241,10 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
     return { ok: false, ms: 0, error: `This message is too long for ${p.name} (${prompt.length.toLocaleString("en-US")} characters, the limit is ${MAX_ARG_PROMPT.toLocaleString("en-US")}). Make it shorter or pick another AI.` };
   }
   const fill = (a) => a.replace("{model}", () => model).replace("{prompt}", () => prompt)
-    .replace("{session}", () => session).replace("{name}", () => name);
+    .replace("{session}", () => session).replace("{name}", () => name).replace("{effort}", () => effort);
   const base = resumed ? p.resumeArgs : [...p.args, ...(name && p.newSessionArgs ? p.newSessionArgs : [])];
-  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : [])];
+  const useEffort = effort && p.effortArgs && (p.efforts || []).includes(effort);
+  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : [])];
   const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd });
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
   if (r.timedOut) return { ok: false, ms: r.ms, error: `No answer after ${Math.round(TIMEOUT_MS / 1000)} seconds.` };
@@ -370,6 +373,31 @@ const SESSION_READERS = {
   },
 };
 
+// Earlier messages of an existing session, so "Continue here" can show them.
+const claudeSessionFile = (dir, id) => path.join(os.homedir(), ".claude", "projects", dir.replace(/[^A-Za-z0-9]/g, "-"), id + ".jsonl");
+const SESSION_HISTORY = {
+  "claude-projects": (p, dir, id) => {
+    const file = claudeSessionFile(dir, id);
+    if (!fs.existsSync(file)) throw new Error("This session's file was not found in that folder.");
+    const size = fs.statSync(file).size;
+    const text = readSlice(file, true, Math.min(size, 16 * 1024 * 1024)); // the last 16 MB is plenty
+    const out = [];
+    for (const line of text.split("\n")) {
+      if (!line.startsWith('{"') || !/"type":"(user|assistant)"/.test(line)) continue;
+      let j; try { j = JSON.parse(line); } catch { continue; }
+      if (j.isSidechain || j.isMeta || !j.message) continue;
+      const c = j.message.content;
+      const t = (typeof c === "string" ? c : (Array.isArray(c) ? c.filter((x) => x.type === "text").map((x) => x.text).join("\n") : "")).trim();
+      if (!t || t.startsWith("<")) continue; // tool results and command wrappers
+      const role = j.type === "assistant" ? "assistant" : "user";
+      const prev = out[out.length - 1];
+      if (prev && prev.role === role && role === "assistant") prev.content += "\n\n" + t; // one turn, several text blocks
+      else out.push({ role, content: t });
+    }
+    return out.slice(-60);
+  },
+};
+
 // ---------- usage log (local file, only on this computer) ----------
 
 function logUsage(entry) {
@@ -449,13 +477,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, folder: dir, ...(await reader(p, dir)) });
       } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
     }
+    if (req.method === "GET" && url.pathname === "/api/history") {
+      const p = provider();
+      const reader = SESSION_HISTORY[p.sessionList];
+      if (!reader) return send(res, 200, { ok: false, error: `${p.name}'s earlier messages can't be read here.` });
+      if (!/^[\w-]{1,100}$/.test(q("session"))) return send(res, 400, { ok: false, error: "Bad session id" });
+      try { return send(res, 200, { ok: true, messages: reader(p, resolveFolder(q("cwd")), q("session")) }); }
+      catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+    }
     if (req.method === "GET" && url.pathname === "/api/usage") {
       const days = Math.min(Math.max(Number(q("days")) || 14, 1), 365);
       return send(res, 200, { ok: true, days, rows: readUsage(days) });
     }
     if (req.method === "POST" && url.pathname === "/api/ask") {
       const body = JSON.parse(await readBody(req));
-      const { model = "", messages, session = "", cwd = "", name = "", kind = "chat" } = body;
+      const { model = "", messages, session = "", cwd = "", name = "", kind = "chat", effort = "" } = body;
       const p = loadProviders()[body.provider];
       if (!p) return send(res, 400, { ok: false, error: "Unknown AI: " + body.provider });
       if (!Array.isArray(messages) || !messages.length || !String(messages[messages.length - 1].content || "").trim()) {
@@ -471,10 +507,11 @@ const server = http.createServer(async (req, res) => {
         session: SAFE_ID.test(session) && session.length <= 100 ? session : "",
         cwd: dir,
         name: String(name).replace(/[\r\n]+/g, " ").trim().slice(0, 80),
+        effort: String(effort),
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
       const out = await ask(p, safeModel, clean, opts);
-      logUsage({ t: Date.now(), provider: p.id, model: safeModel, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+      logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: kind === "compare" ? "compare" : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
       return send(res, 200, { ...out, cwd: dir });
     }
     if (req.method === "GET") {
