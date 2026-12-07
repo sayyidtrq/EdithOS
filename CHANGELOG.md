@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0 (2026-12-07)
+
+First public release.
+
+### Features
+- Chat with Claude, ChatGPT and Gemini through their official CLIs, with models, effort levels and switching AI mid-chat.
+- Real sessions per AI, continued in a terminal or picked up from the Sessions page.
+- Per-chat folders and access levels (standard, can edit files, full access).
+- Live activity panel with Stop, and live typing.
+- Team: several AIs side by side, as a relay, or answered then merged.
+- Chats in SQLite, a side chat, and several chats answering at once.
+- Projects: browse, edit and preview local folders, synced with disk.
+- Usage dashboard with plan limits and a low limit warning.
+- Search, pin, export, undo delete, and "Ask another AI".
+- Attachments: paste images, drop files, previews.
+- Prompt templates with a default set, Markdown import and export.
+- Shared memory for every AI, with an MCP server.
+- Optional Google Workspace tools for Gemini, with approval before sending.
+- Connectors: list each AI's MCP servers and allow or turn them off per chat, with "Allow and retry".
+- Prompt history (Up arrow, Ctrl+R) and Markdown prompts with a preview.
+
+### Fixes
+- Team columns keep their live steps after switching pages; runs stop only after going quiet.
