@@ -36,6 +36,11 @@ One local app for all your AI subscriptions. It runs only on your computer and i
   turning on Full access. Codex uses its servers freely, so a chat can turn one off instead. When Claude is refused
   a connector, the answer says so with an **Allow and retry** button. Connectors that say "Needs sign-in" need
   one interactive sign-in: run `claude`, type `/mcp`, pick it and sign in.
+- **Prompt history:** every prompt you sent, from every chat and team. Press Up in an empty message box to step
+  back through them (Down goes forward), or Ctrl+R (or History) for a searchable list. Picking one puts it in the
+  box, so you can reuse it in any chat.
+- **Markdown prompts:** a prompt written in Markdown (`#` headings, `-` lists, `**bold**`, code) shows formatted
+  once sent. While you write, Preview (Alt+P) shows it formatted above the box.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.

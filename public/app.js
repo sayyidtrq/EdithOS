@@ -14,6 +14,7 @@ if (SIDE) document.documentElement.classList.add("in-side");
 
 // Line icons (lucide shapes), 16px, 1.5 stroke, colored by the text around them.
 const ICONS = {
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   plug: '<path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   compare: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
@@ -585,7 +586,7 @@ function messageEl(m) {
   if (m.role === "note") { el.className = "msg note"; el.textContent = m.content; return el; }
   if (m.role === "user") {
     el.className = "msg user";
-    el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
+    const b = document.createElement("div"); b.className = "bubble"; fillBubble(b, m.content); el.append(b);
     if (m.files && m.files.length) el.append(filesRow(m.files));
     return el;
   }
@@ -782,6 +783,7 @@ async function sendChat(text) {
     if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
   }
   const model = modelOf(p), effort = effortOf(p);
+  logPrompt(text, chat.title);
   const files = chatAtt.take();
   chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
   const start = Date.now();
@@ -1013,7 +1015,7 @@ $("#chatForm").onsubmit = (e) => {
   // Gmail, Calendar or Drive asked of an AI that can't reach them: offer the one that can. Enter again sends anyway.
   if (GOOGLE_WORDS.test(v) && googleHinted !== v && googleHint(v)) { googleHinted = v; return; }
   googleHinted = "";
-  input.value = ""; autoGrow(input); slashBox.hidden = true;
+  input.value = ""; autoGrow(input); slashBox.hidden = true; drawChatPreview();
   sendChat(v);
 };
 
@@ -1189,7 +1191,7 @@ function renderTeam() {
     const sec = document.createElement("section"); sec.className = "team-round";
     const mode = TEAM_MODES[r.user.mode] || TEAM_MODES.parallel;
     sec.innerHTML = `<div class="msg user"><div class="bubble"></div></div><div class="round-meta muted">${esc(mode.label)}${r.user.lead && mode.lead ? ` · ${esc(mode.lead.toLowerCase())} ${esc((byId[r.user.lead] || {}).name || r.user.lead)}` : ""}</div>`;
-    $(".bubble", sec).textContent = r.user.content;
+    fillBubble($(".bubble", sec), r.user.content);
     if (r.user.files && r.user.files.length) $(".msg.user", sec).append(filesRow(r.user.files));
     const grid = document.createElement("div"); grid.className = "cmp-grid";
     for (const m of r.answers) {
@@ -1262,6 +1264,7 @@ async function sendTeam(prompt) {
   const round = c.messages.filter((m) => m.role === "user").length + 1;
   const hist = teamHistory(c);
   if (!chats.includes(c)) { c.title = c.title || prompt.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(c); }
+  logPrompt(prompt, c.title);
   const files = teamAtt.take();
   c.messages.push({ role: "user", content: prompt, ...(files.length ? { files } : {}), round, mode, lead: mode === "parallel" ? undefined : lead.id, steps: mode === "relay" ? order.length : undefined });
   const slot = (p, stage, step, waitText) => ({ round, stage, step, provider: p.id, model: modelOf(p), effort: effortOf(p), start: 0, waitText, live: { steps: [], byKey: new Map(), session: "" } });
@@ -1318,7 +1321,7 @@ $("#cmpForm").onsubmit = (e) => {
   if (teamAtt.uploading) { toast("Wait for the files to finish uploading"); return; }
   if (!v.trim() && teamAtt.files.length) v = "Look at the attached files.";
   if (!v.trim()) return;
-  t.value = ""; autoGrow(t);
+  t.value = ""; autoGrow(t); drawTeamPreview();
   sendTeam(v);
 };
 $("#cmpInput").addEventListener("input", (e) => autoGrow(e.target));
@@ -2446,6 +2449,126 @@ $("#memForm").onsubmit = async (e) => {
 // Gmail, Calendar, Drive and Tasks for Gemini (the personal agent), with your own Google Cloud OAuth client.
 // Sending email and creating events wait here for your approval.
 let googleState = { connected: false, pending: 0 };
+// ---------- prompt history ----------
+// Every prompt you sent, from every chat and team (and ones you deleted), newest first.
+// Up/Down in an empty box steps through them; Ctrl+R opens a searchable list.
+let promptLog = store.get("promptLog", []); // [{ text, at, title }]
+function logPrompt(text, title) {
+  const t = String(text || "").trim();
+  if (!t || t.startsWith("/")) return;
+  promptLog = [{ text: t, at: Date.now(), title: title || "" }, ...promptLog.filter((x) => x.text !== t)].slice(0, 300);
+  store.set("promptLog", promptLog);
+}
+function promptHistory() {
+  const seen = new Set(), out = [];
+  const add = (text, at, title, team) => { const t = String(text || "").trim(); if (!t || t.startsWith("/") || seen.has(t)) return; seen.add(t); out.push({ text: t, at, title, team }); };
+  const fromChats = [];
+  for (const c of chats) {
+    const users = c.messages.filter((m) => m.role === "user");
+    users.forEach((m, i) => fromChats.push({ text: m.content, at: (c.at || 0) - (users.length - 1 - i), title: c.title || "Untitled", team: !!c.team }));
+  }
+  for (const x of [...promptLog.map((p) => ({ ...p, title: p.title || "Earlier chat" })), ...fromChats].sort((a, b) => b.at - a.at)) add(x.text, x.at, x.title, x.team);
+  return out;
+}
+
+// Up and Down in a composer, like a terminal. Only when the box is empty or showing a history entry.
+function historyKeys(box) {
+  let list = null, i = -1, draft = "";
+  box.addEventListener("input", () => { if (list && box.value !== (list[i] || {}).text) { list = null; i = -1; } });
+  box.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r") { e.preventDefault(); openHistory(box); return; }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (box === input && !slashBox.hidden && slashItems.length) return; // the command list has the arrows
+    const browsing = list && i >= 0;
+    if (!browsing && (box.value || e.key === "ArrowDown")) return;
+    // Inside a multi-line entry the arrows move the cursor until it reaches the first or last line.
+    if (browsing && e.key === "ArrowUp" && box.value.slice(0, box.selectionStart).includes("\n")) return;
+    if (browsing && e.key === "ArrowDown" && box.value.slice(box.selectionEnd).includes("\n")) return;
+    if (!list) { list = promptHistory(); i = -1; draft = box.value; }
+    if (!list.length) return;
+    e.preventDefault();
+    i = Math.max(-1, Math.min(list.length - 1, i + (e.key === "ArrowUp" ? 1 : -1)));
+    box.value = i < 0 ? draft : list[i].text;
+    if (i < 0) list = null;
+    autoGrow(box); box.dispatchEvent(new Event("preview"));
+    const at = e.key === "ArrowUp" ? 0 : box.value.length;
+    box.setSelectionRange(at, at);
+  });
+}
+
+function openHistory(box) {
+  const d = $("#histDlg"), q = $("#histSearch"), ul = $("#histList");
+  const all = promptHistory();
+  let shown = [], sel = 0;
+  const draw = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = all.filter((x) => words.every((w) => x.text.toLowerCase().includes(w) || x.title.toLowerCase().includes(w))).slice(0, 100);
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    ul.innerHTML = "";
+    if (!shown.length) { ul.innerHTML = `<li class="hist-empty">${all.length ? "No prompt matches" : "Prompts you send show up here"}</li>`; return; }
+    shown.forEach((x, n) => {
+      const li = document.createElement("li"); li.className = "hist-item" + (n === sel ? " on" : ""); li.setAttribute("role", "option");
+      li.innerHTML = `<div class="hist-text"></div><div class="hist-meta">${icon(x.team ? "team" : "chat")}<span></span><span class="mono">${esc(ago(x.at))}</span></div>`;
+      $(".hist-text", li).textContent = x.text;
+      $(".hist-meta span", li).textContent = x.title;
+      li.onmouseenter = () => { sel = n; mark(); };
+      li.onclick = () => pick(x);
+      ul.append(li);
+    });
+  };
+  const mark = () => { [...ul.children].forEach((li, n) => li.classList.toggle("on", n === sel)); const li = ul.children[sel]; if (li) li.scrollIntoView({ block: "nearest" }); };
+  const pick = (x) => {
+    d.close();
+    box.value = x.text; autoGrow(box); box.dispatchEvent(new Event("preview"));
+    if (box === input) afterInput();
+    box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  };
+  q.value = ""; q.oninput = () => { sel = 0; draw(); };
+  q.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (shown.length) { sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length; mark(); } }
+    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (shown[sel]) pick(shown[sel]); }
+  };
+  d.onclose = () => { if (document.activeElement === document.body) box.focus(); };
+  draw(); d.showModal(); q.focus();
+}
+function ago(t) {
+  if (!t) return "";
+  const s = (Date.now() - t) / 1000;
+  return s < 60 ? "now" : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : s < 86400 * 30 ? `${Math.round(s / 86400)}d ago` : new Date(t).toLocaleDateString();
+}
+$("#histClose").onclick = () => $("#histDlg").close();
+
+// ---------- markdown preview ----------
+// Prompts written in Markdown show formatted once sent, and the draft can be previewed while you write.
+const looksMd = (t) => /^\s{0,3}(#{1,4}\s|[-*]\s|\d+[.)]\s|>\s|```)|\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:/m.test(t || "");
+function fillBubble(el, text) {
+  const on = looksMd(text);
+  el.classList.toggle("md", on);
+  if (on) el.innerHTML = md(text); else el.textContent = text;
+}
+function mdPreview(box, btn, pane) {
+  let on = store.get("mdPreview", false);
+  const draw = () => {
+    const has = looksMd(box.value);
+    btn.hidden = !has;
+    btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", String(on));
+    pane.hidden = !(on && has);
+    if (!pane.hidden) pane.innerHTML = md(box.value);
+  };
+  btn.onclick = () => { on = !on; store.set("mdPreview", on); draw(); box.focus(); };
+  box.addEventListener("input", draw); box.addEventListener("preview", draw);
+  box.addEventListener("keydown", (e) => { if (e.altKey && e.key.toLowerCase() === "p") { e.preventDefault(); if (looksMd(box.value)) btn.click(); } });
+  window.addEventListener("storage", (e) => { if (e.key === "mdPreview") { on = store.get("mdPreview", false); draw(); } });
+  draw();
+  return draw;
+}
+
+const drawChatPreview = mdPreview(input, $("#mdBtn"), $("#mdPane"));
+const drawTeamPreview = mdPreview($("#cmpInput"), $("#teamMdBtn"), $("#teamMdPane"));
+historyKeys(input); historyKeys($("#cmpInput"));
+$("#histBtn").onclick = () => openHistory(input);
+$("#teamHistBtn").onclick = () => openHistory($("#cmpInput"));
+
 // ---------- connectors ----------
 // The MCP servers each AI already has (Claude's claude.ai connectors and plugins, Codex's servers, agy's).
 // Claude asks before using one, and a question is a refusal here, so a chat allows the ones it needs.
