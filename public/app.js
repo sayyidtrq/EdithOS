@@ -685,7 +685,18 @@ function addStep(live, s) {
   }
 }
 
-const stepText = (st) => st.kind === "text" ? (st.text.length > 400 ? "…" + st.text.slice(-400) : st.text) : st.text;
+// Tool steps arrive as "tool_name {json args}"; show the name and the one argument that says what it does.
+const NOISE_STEP = /^\s*system message\s*$/i;
+const ARG_KEYS = ["CommandLine", "command", "cmd", "Prompt", "prompt", "query", "Query", "path", "Path", "AbsolutePath", "file_path", "url", "Url", "pattern", "Action"];
+function toolText(text) {
+  const m = /^([\w.:-]+)\s+(\{[\s\S]*\})\s*$/.exec(text || "");
+  if (!m) return text;
+  let a; try { a = JSON.parse(m[2]); } catch { return text; }
+  const name = m[1].replace(/^mcp__/, "").replace(/__/g, " ").replace(/_/g, " ");
+  const key = ARG_KEYS.find((k) => typeof a[k] === "string" && a[k]) || Object.keys(a).find((k) => typeof a[k] === "string" && a[k]);
+  return key ? `${name}: ${clipText(String(a[key]).replace(/\s+/g, " "), 140)}` : name;
+}
+const stepText = (st) => st.kind === "text" ? (st.text.length > 400 ? "…" + st.text.slice(-400) : st.text) : st.kind === "tool" ? toolText(st.text) : st.text;
 
 let liveFrame = 0;
 function renderLive() {
@@ -1138,11 +1149,11 @@ function drawSlot(slot) {
   const p = byId[slot.provider];
   if (!slot.start) { ui.body.innerHTML = `<span class="wait">${esc(slot.waitText)}</span>`; ui.foot.innerHTML = ""; return; }
   if (!ui.foot.querySelector(".timer[data-start]")) { ui.foot.innerHTML = liveLight(p, slot.start); tick(); }
+  const steps = slot.live.steps.filter((st) => !NOISE_STEP.test(st.text));
   const text = liveText(slot.live);
   if (text) { ui.body.className = "body md"; ui.body.innerHTML = md(text); return; }
   ui.body.className = "body";
   const ol = document.createElement("ol"); ol.className = "steps";
-  const steps = slot.live.steps;
   if (!steps.length) ol.innerHTML = `<li class="step"><span class="mark active"></span><span class="t">Starting ${esc(p.command || p.name)}</span></li>`;
   steps.slice(-8).forEach((st, i, arr) => {
     const li = document.createElement("li"); li.className = `step k-${st.kind}`;
@@ -1151,6 +1162,7 @@ function drawSlot(slot) {
     ol.append(li);
   });
   ui.body.replaceChildren(ol);
+  ui.body.scrollTop = ui.body.scrollHeight;
 }
 
 const STAGE_LABEL = (m, round) => m.stage === "merge" ? "Merged answer" : m.stage === "relay" ? `Step ${m.step + 1}${m.step + 1 === round.steps ? " · final" : ""}` : "";
@@ -1187,19 +1199,21 @@ function renderTeam() {
     }
     for (const s of slots) if (s.round === n && s.stage !== "merge") {
       const p = byId[s.provider];
-      s.ui = teamCol(p, s.model, s.effort, STAGE_LABEL(s, r)); grid.append(s.ui.col); drawSlot(s);
+      s.ui = teamCol(p, s.model, s.effort, STAGE_LABEL(s, r)); grid.append(s.ui.col);
     }
     sec.append(grid);
     const mergeSlot = slots.find((s) => s.round === n && s.stage === "merge");
     if (r.merge || mergeSlot) {
       const m = r.merge || mergeSlot, p = byId[m.provider] || { name: m.provider, color: "#888" };
       const ui = teamCol(p, m.model, m.effort, "Merged answer"); ui.col.classList.add("final");
-      if (r.merge) fillCol(ui, r.merge, r.user.content); else { mergeSlot.ui = ui; drawSlot(mergeSlot); }
+      if (r.merge) fillCol(ui, r.merge, r.user.content); else mergeSlot.ui = ui;
       sec.append(ui.col);
     }
     for (const note of r.notes) sec.insertAdjacentHTML("beforeend", `<div class="msg note">${esc(note.content)}</div>`);
     box.append(sec);
   }
+  // Running columns are drawn now that they're on the page (drawSlot skips columns that aren't).
+  for (const s of slots) drawSlot(s);
   if (stick || c.pending) box.scrollTop = box.scrollHeight;
 }
 

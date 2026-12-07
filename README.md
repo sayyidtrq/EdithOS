@@ -115,7 +115,8 @@ You don't need all three. An AI that is not installed shows faded, and the other
 
 The app is at http://127.0.0.1:4321. Press Ctrl+C in its window to stop it.
 
-Options: `PORT=5000` changes the port. `TIMEOUT_MS=600000` gives slow answers more time (the default is 5 minutes).
+Options: `PORT=5000` changes the port. `TIMEOUT_MS=600000` lets an AI stay quiet longer before it's stopped (the
+default is 5 minutes with no output; an AI that keeps working keeps going). `MAX_RUN_MS` caps one answer (30 minutes).
 `OPEN_BROWSER=1` opens the app in your browser when it starts.
 
 It is light: one small Node process with no packages (about 40 MB of memory), plain HTML, CSS and JavaScript,

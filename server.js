@@ -12,7 +12,8 @@ const { spawn, spawnSync } = require("child_process");
 
 const PORT = Number(process.env.PORT) || 4321;
 const HOST = "127.0.0.1"; // only reachable from your own computer
-const TIMEOUT_MS = Number(process.env.TIMEOUT_MS) || 5 * 60 * 1000;
+const TIMEOUT_MS = Number(process.env.TIMEOUT_MS) || 5 * 60 * 1000; // stop after this long with no output
+const MAX_RUN_MS = Number(process.env.MAX_RUN_MS) || 30 * 60 * 1000; // and after this long in all
 const IS_WIN = process.platform === "win32";
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
@@ -130,20 +131,24 @@ function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS, o
     } catch (e) {
       return resolve({ code: -1, out: "", err: e.message, ms: 0 });
     }
-    let out = "", err = "", pending = "", timedOut = false, stopped = false;
-    const timer = setTimeout(() => { timedOut = true; stopTree(child); }, timeout);
+    let out = "", err = "", pending = "", timedOut = "", stopped = false, timer;
+    // Streaming runs show they're alive with each line, so only quiet time counts; the rest get a plain limit.
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => { timedOut = "quiet"; stopTree(child); }, timeout); };
+    arm();
+    const cap = onLine ? setTimeout(() => { timedOut = "max"; stopTree(child); }, Math.max(timeout, MAX_RUN_MS)) : null;
     const onAbort = () => { stopped = true; stopTree(child); };
     if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener("abort", onAbort, { once: true }); }
     child.stdout.on("data", (d) => {
       out += d;
       if (!onLine) return;
+      arm();
       pending += d;
       const lines = pending.split(/\r?\n/);
       pending = lines.pop();
       for (const l of lines) if (l.trim()) { try { onLine(l); } catch {} }
     });
     child.stderr.on("data", (d) => (err += d));
-    const done = (r) => { clearTimeout(timer); if (signal) signal.removeEventListener("abort", onAbort); resolve({ ...r, timedOut, stopped, ms: Date.now() - started }); };
+    const done = (r) => { clearTimeout(timer); clearTimeout(cap); if (signal) signal.removeEventListener("abort", onAbort); resolve({ ...r, timedOut, stopped, ms: Date.now() - started }); };
     child.on("error", (e) => done({ code: -1, out, err: e.message, missing: e.code === "ENOENT" }));
     child.on("close", (code) => { if (onLine && pending.trim()) { try { onLine(pending); } catch {} } done({ code, out, err }); });
     child.stdin.on("error", () => {});
@@ -354,7 +359,9 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   const r = await run(p.command, args, { stdin: viaArg ? "" : prompt, cwd, onLine, signal });
   if (r.stopped) return { ok: false, stopped: true, ms: r.ms, error: "Stopped.", session: resumed ? session : "" };
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
-  if (r.timedOut) return { ok: false, ms: r.ms, error: `No answer after ${Math.round(TIMEOUT_MS / 1000)} seconds.` };
+  if (r.timedOut) return { ok: false, ms: r.ms, error: r.timedOut === "max"
+    ? `Stopped after ${Math.round(MAX_RUN_MS / 60000)} minutes, the longest one answer may take. Ask for a smaller piece, or raise MAX_RUN_MS.`
+    : `${p.name} went quiet for ${Math.round(TIMEOUT_MS / 1000)} seconds, so it was stopped. Try again, or raise TIMEOUT_MS for slow tasks.` };
   if (r.code !== 0) {
     const error = explainFailure(p, r);
     return { ok: false, ms: r.ms, error, sessionLost: resumed && /session|conversation|thread|not found|no such|unknown id/i.test(error) };
