@@ -70,10 +70,13 @@
       <div id="slash" class="slash" role="listbox" hidden></div>
       <div class="box">
         <div id="attachList" class="attach-list" hidden></div>
+        <div id="mdPane" class="md-pane md" aria-label="Preview" hidden></div>
         <textarea id="chatInput" rows="1" placeholder="Message Claude" aria-label="Message"></textarea>
         <div class="box-foot">
           <button type="button" id="attachBtn" class="foot-btn" data-icon="clip" title="Attach files. You can also paste or drop them here">Attach</button>
           <button type="button" id="tplBtn" class="foot-btn" data-icon="bookmark" title="Saved prompts">Templates</button>
+          <button type="button" id="histBtn" class="foot-btn" data-icon="sessions" title="Prompts you sent before, from every chat (Ctrl+R). Up arrow in an empty box steps back through them">History</button>
+          <button type="button" id="mdBtn" class="foot-btn toggle" data-icon="eye" title="Preview the Markdown (Alt+P)" hidden>Preview</button>
           <span class="keys"><kbd>/</kbd> commands <kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="submit" id="chatSend" class="send" data-icon="send" aria-label="Send"></button>
         </div>
@@ -109,9 +112,12 @@
     <form id="cmpForm" class="composer">
       <div class="box">
         <div id="teamAttachList" class="attach-list" hidden></div>
+        <div id="teamMdPane" class="md-pane md" aria-label="Preview" hidden></div>
         <textarea id="cmpInput" rows="1" placeholder="Ask the team" aria-label="Prompt for the team"></textarea>
         <div class="box-foot">
           <button type="button" id="teamTplBtn" class="foot-btn" data-icon="bookmark" title="Saved prompts">Templates</button>
+          <button type="button" id="teamHistBtn" class="foot-btn" data-icon="sessions" title="Prompts you sent before, from every chat (Ctrl+R)">History</button>
+          <button type="button" id="teamMdBtn" class="foot-btn toggle" data-icon="eye" title="Preview the Markdown (Alt+P)" hidden>Preview</button>
           <button type="button" id="teamAttachBtn" class="foot-btn" data-icon="clip" title="Attach files. You can also paste or drop them here">Attach</button>
           <span class="keys"><kbd>Enter</kbd> send <kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button type="button" id="teamStop" class="btn" data-icon="stop" hidden>Stop</button>
@@ -327,6 +333,15 @@
       <button type="submit" id="textOk" class="btn primary">OK</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="histDlg" class="dlg wide hist-dlg" aria-label="Prompt history">
+  <div class="hist-head">
+    <input id="histSearch" class="input" type="search" placeholder="Search your prompts" aria-label="Search your prompts" autocomplete="off">
+    <button type="button" id="histClose" class="icon-btn" data-icon="x" aria-label="Close"></button>
+  </div>
+  <ul id="histList" class="hist-list" role="listbox"></ul>
+  <div class="hist-foot muted"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> use it <kbd>Esc</kbd> close</div>
 </dialog>
 
 <dialog id="areaDlg" class="dlg wide">
