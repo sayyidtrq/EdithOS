@@ -49,7 +49,7 @@ or **Full access** in the chat's access menu to change that for one chat. Your C
 - **Sessions don't appear in the Claude, ChatGPT or Gemini desktop and web apps.** They belong to the command line
   tools. Continue them in a terminal (`claude --resume <id>` in the same folder).
 - **ChatGPT's default model fails** with a ChatGPT sign-in when your Codex config names a model the plan doesn't allow
-  (`gpt-6.2-astra` here). Pick GPT-6 Luna in the app.
+ . Pick GPT-6 Luna in the app.
 - **Fable 5.2 needs usage credits** on your Claude plan.
 - **Gemini and very long chats:** agy takes the prompt on the command line, so the oldest messages are dropped
   past about 30,000 characters.
