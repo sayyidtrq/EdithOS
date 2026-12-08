@@ -306,6 +306,66 @@ function resolveFolder(input) {
   return realDir(expanded);
 }
 
+// ---------- file changes ----------
+// Before and after a chat answer the folder is snapshotted into a private git repo in data/snapshots (never the
+// folder's own .git, never its index or files), so the chat can show which files the AI changed, with diffs.
+// ponytail: two chats answering in the same folder at once see each other's changes; per-run copies if that matters.
+
+const SNAP_DIR = path.join(DATA, "snapshots");
+const SNAP_SKIP = ["node_modules/", ".ai-attachments/", ".venv/", "venv/", "__pycache__/", ".next/", "dist/", "build/", "target/", ".cache/"];
+const TREE_ID = /^[0-9a-f]{40,64}$/;
+const snapGitDir = (dir) => path.join(SNAP_DIR, require("crypto").createHash("sha1").update(dir).digest("hex").slice(0, 16));
+const snapLocks = new Map();
+
+function git(dir, args, { timeout = 20000, maxBuffer = 4e6 } = {}) {
+  const pre = ["--git-dir=" + snapGitDir(dir), "--work-tree=" + dir, "--literal-pathspecs", "-c", "core.autocrlf=false", "-c", "core.quotepath=false", "-c", "core.safecrlf=false"];
+  return new Promise((resolve, reject) => require("child_process").execFile("git", [...pre, ...args], { cwd: dir, timeout, maxBuffer, windowsHide: true, encoding: "utf8" }, (e, out) => (e ? reject(e) : resolve(out))));
+}
+
+// The folder as a git tree id, or null if git is missing or the folder is too big to hash in time.
+function snapshot(dir) {
+  const key = snapGitDir(dir);
+  const job = (snapLocks.get(key) || Promise.resolve()).then(async () => {
+    try {
+      if (!fs.existsSync(key)) {
+        fs.mkdirSync(key, { recursive: true });
+        await git(dir, ["init", "-q"]);
+        fs.writeFileSync(path.join(key, "info", "exclude"), SNAP_SKIP.join("\n") + "\n");
+      }
+      await git(dir, ["add", "-A", "--ignore-errors", "."]).catch(() => {}); // unreadable files are skipped
+      return (await git(dir, ["write-tree"])).trim();
+    } catch { return null; }
+  });
+  snapLocks.set(key, job);
+  return job;
+}
+
+// Which files changed since the snapshot `before`: [{ path, status: A|M|D, add, del }] (add/del null for binary).
+async function changesSince(dir, before) {
+  if (!before) return null;
+  const after = await snapshot(dir);
+  if (!after || after === before) return null;
+  try {
+    const range = ["--no-renames", "-z", before, after];
+    const [num, names] = await Promise.all([git(dir, ["diff", "--numstat", ...range]), git(dir, ["diff", "--name-status", ...range])]);
+    const status = {};
+    const n = names.split("\0");
+    for (let i = 0; i + 1 < n.length; i += 2) status[n[i + 1]] = n[i];
+    const files = num.split("\0").filter(Boolean).map((line) => {
+      const [a, d, ...rest] = line.split("\t"), file = rest.join("\t");
+      return { path: file, status: status[file] || "M", add: a === "-" ? null : Number(a), del: d === "-" ? null : Number(d) };
+    });
+    return files.length ? { dir, before, after, files: files.slice(0, 200), more: Math.max(0, files.length - 200) } : null;
+  } catch { return null; }
+}
+
+async function changeDiff(dir, before, after, file) {
+  if (!TREE_ID.test(before) || !TREE_ID.test(after) || !file) throw httpErr(400, "Bad request");
+  if (!fs.existsSync(snapGitDir(dir))) throw httpErr(404, "No snapshots for this folder");
+  try { return { ok: true, diff: await git(dir, ["diff", "--no-color", "--no-ext-diff", before, after, "--", file], { maxBuffer: 2e6 }) }; }
+  catch (e) { return { ok: false, error: /maxBuffer/i.test(e.message) ? "This diff is too large to show." : "Can't show this diff." }; }
+}
+
 const folderInfo = (dir) => ({ ok: true, path: dir, isTemp: dir === WORKDIR_REAL, name: dir === WORKDIR_REAL ? "Empty temp folder" : path.basename(dir) || dir });
 
 // ---------- asking ----------
@@ -1071,6 +1131,9 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 404, { error: "Not found" });
     }
+    if (req.method === "GET" && url.pathname === "/api/changes/diff") {
+      return send(res, 200, await changeDiff(resolveFolder(q("dir")), q("before"), q("after"), q("path")));
+    }
     if (req.method === "POST" && url.pathname === "/api/ask") {
       const body = JSON.parse(await readBody(req));
       const { model = "", messages, session = "", cwd = "", name = "", kind = "chat", effort = "", access = "standard" } = body;
@@ -1097,8 +1160,10 @@ const server = http.createServer(async (req, res) => {
       };
       const safeModel = SAFE_ID.test(model) ? model : "";
       const log = (out) => logUsage({ t: Date.now(), provider: p.id, model: safeModel, effort: opts.effort, kind: ["compare", "team"].includes(kind) ? kind : "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+      const before = kind === "chat" ? await snapshot(dir) : null; // to show the files this answer changed
       if (!body.stream) {
         let out = await ask(p, safeModel, clean, opts);
+        out.changes = await changesSince(dir, before);
         if (useMemory) out = keepMemories(p, out);
         log(out);
         return send(res, 200, { ...out, cwd: dir });
@@ -1110,6 +1175,7 @@ const server = http.createServer(async (req, res) => {
       res.on("close", () => { if (!res.writableFinished) ctl.abort(); });
       const write = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
       let out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
+      out.changes = await changesSince(dir, before);
       if (useMemory) out = keepMemories(p, out);
       log(out);
       write({ type: "done", ...out, cwd: dir });

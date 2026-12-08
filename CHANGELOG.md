@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+- Retry the last answer with any AI, or edit your last message; every answer to that turn stays as a version.
+- See which files an answer changed, with diffs, from a snapshot of the chat's folder before and after.
+
 ## 0.1.0 (2026-12-07)
 
 First public release.

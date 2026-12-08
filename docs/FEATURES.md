@@ -11,6 +11,14 @@ Everything the app does, in detail. For what each AI can and can't do through it
   text goes. Import and export that Markdown, or pick **Ask Gemini to write templates**: it sends your agent the
   format, and an **Import these templates** button appears under its answer;
   and **Ask another AI** under each answer, to ask someone else the same thing or have an AI review it.
+- **Retry and edit:** the last answer has **Retry**: answer again with the same AI or any other. Hover your last
+  message and click the pencil to edit it and send again. Each answer to that turn stays as a version; flip between
+  them with `‹ 1/3 ›` under the answer. Sessions that saw the old answer start fresh, so every AI sees the version
+  you picked.
+- **Files the AI changed:** after an answer that changed files in the chat's folder, a card shows
+  "3 files changed +42 −7". Open a file for its diff, or jump to it in Projects. The app snapshots the folder before
+  and after each answer into a private git repo in `data/snapshots` (it never touches the folder's own `.git`).
+  Needs `git` on the PATH; `node_modules`, `.ai-attachments` and common build folders are skipped.
 - **Attachments:** Ctrl+V a screenshot or files, drop files anywhere on the page, or use Attach, in Chat and Team.
   Files are saved in the chat's folder under `.ai-attachments` (up to 20 MB each) and the message tells the AI
   where they are. Images show a preview you can click to enlarge. A very long paste can go in as a `.txt` file.

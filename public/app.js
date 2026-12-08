@@ -564,11 +564,12 @@ function renderStart(box) {
 
 function renderChat() {
   if (!activeChat) activeChat = draft();
-  renderFolder(); renderInfo();
+  renderFolder(); renderInfo(); renderEditBar();
   const box = $("#messages"); box.innerHTML = "";
   $("#chatSend").disabled = !!activeChat.pending || busyElsewhere.has(activeChat.id);
   if (!activeChat.messages.length) { renderStart(box); renderLive(); return; }
-  for (const m of activeChat.messages) box.appendChild(messageEl(m));
+  const t = activeChat.pending ? null : lastTurn(activeChat);
+  for (const m of activeChat.messages) box.appendChild(messageEl(m, t && (m === t.a || m === activeChat.messages[t.u])));
   if (activeChat.pending) box.appendChild(runningEl(activeChat.pending));
   box.scrollTop = box.scrollHeight;
   renderLive();
@@ -581,13 +582,18 @@ function whoEl(p, model, effort) {
   return who;
 }
 
-function messageEl(m) {
+function messageEl(m, last = false) {
   const el = document.createElement("div");
   if (m.role === "note") { el.className = "msg note"; el.textContent = m.content; return el; }
   if (m.role === "user") {
     el.className = "msg user";
     const b = document.createElement("div"); b.className = "bubble"; fillBubble(b, m.content); el.append(b);
     if (m.files && m.files.length) el.append(filesRow(m.files));
+    if (last) {
+      const ed = document.createElement("button"); ed.className = "edit-msg"; ed.title = "Edit and send again"; ed.setAttribute("aria-label", "Edit your last message"); ed.innerHTML = icon("pencil");
+      ed.onclick = () => startEdit(activeChat);
+      el.prepend(ed);
+    }
     return el;
   }
   const p = byId[m.provider] || { name: m.provider, color: "#888" };
@@ -597,6 +603,7 @@ function messageEl(m) {
   const body = document.createElement("div"); body.className = "body md";
   if (m.error) body.textContent = m.content; else body.innerHTML = md(m.content);
   el.append(body);
+  if (m.changes) el.append(changesEl(m.changes));
   if (m.denied && !m.fromSession) { const row = document.createElement("div"); row.className = "denied-row"; row.append(...deniedEls(m)); el.append(row); }
   const tools = document.createElement("div"); tools.className = "tools";
   const meta = [m.ms ? secs(m.ms) : "", m.tokens ? `${num(m.tokens.in + m.tokens.out)} tokens` : ""].filter(Boolean).join(" · ");
@@ -610,11 +617,24 @@ function messageEl(m) {
     imp.onclick = () => importTemplates(m.content);
     tools.append(imp);
   }
+  if (last && !m.fromSession) {
+    const re = document.createElement("button"); re.innerHTML = icon("refresh") + "Retry";
+    re.title = "Answer again, with this AI or another. This answer stays as a version";
+    re.onclick = () => retryMenu(re, m);
+    tools.append(re);
+  }
   if (!m.fromSession) {
     const other = document.createElement("button"); other.innerHTML = icon("ask") + "Ask another AI";
-    other.title = "Ask someone else the same thing, or have an AI review this answer";
-    other.onclick = () => askOtherMenu(other, m);
+    other.title = last ? "Have an AI review this answer" : "Ask someone else the same thing, or have an AI review this answer";
+    other.onclick = () => askOtherMenu(other, m, last);
     tools.append(other);
+  }
+  if (last && m.versions && m.versions.length > 1) {
+    const nav = document.createElement("span"); nav.className = "versions";
+    const step = (d, label, ic) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", label); b.innerHTML = icon(ic); b.disabled = !m.versions[m.v + d]; b.onclick = () => pickVersion(activeChat, m, m.v + d); return b; };
+    const prev = step(-1, "Previous version", "chevron"); prev.classList.add("flip");
+    nav.append(prev, Object.assign(document.createElement("span"), { className: "mono", textContent: `${m.v + 1}/${m.versions.length}` }), step(1, "Next version", "chevron"));
+    tools.append(nav);
   }
   el.append(tools);
   return el;
@@ -782,10 +802,15 @@ async function sendChat(text) {
     chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat);
     if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
   }
-  const model = modelOf(p), effort = effortOf(p);
   logPrompt(text, chat.title);
   const files = chatAtt.take();
   chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
+  await runTurn(chat, p);
+}
+
+// p answers the chat's last message. Returns the answer it added, or null if you stopped it.
+async function runTurn(chat, p) {
+  const model = modelOf(p), effort = effortOf(p);
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
@@ -795,8 +820,9 @@ async function sendChat(text) {
   delete chat.pending;
   announceBusy(chat, false);
   if (chat === activeChat) renderLive();
+  let ans = null;
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
-  else chat.messages.push({ role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.denied ? { denied: res.denied } : {}) });
+  else chat.messages.push(ans = { role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.denied ? { denied: res.denied } : {}), ...(res.changes ? { changes: res.changes } : {}) });
   if (res.remembered) toast(`${p.name} saved ${res.remembered.length === 1 ? "a memory" : res.remembered.length + " memories"}`);
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();
@@ -806,6 +832,111 @@ async function sendChat(text) {
   saveChats(); renderChatList();
   if (activeChat === chat) renderChat();
   if (res.ok) checkLimit(p);
+  return ans;
+}
+
+// ---------- versions of the last answer ----------
+// Retry (with any AI) or edit the last prompt: the new answer replaces the last one, and every answer to that
+// turn stays as a version you can flip back to. Only the last turn, so later messages never depend on a version.
+// Sessions that saw the old answer are dropped (the AI starts a new one with the chat); each version keeps its own.
+
+function lastTurn(chat) {
+  const u = chat.messages.findLastIndex((m) => m.role === "user");
+  return u < 0 ? null : { u, a: chat.messages.slice(u + 1).find((m) => m.role === "assistant") || null };
+}
+const answerOnly = ({ versions, v, ...m }) => m;
+function versionOf(chat, a, u) {
+  const s = chat.sessions[a.provider];
+  return { ...answerOnly(a), prompt: chat.messages[u].content, sess: s && s.seen > u ? { ...s } : null };
+}
+function dropSessionsAfter(chat, u) { for (const [k, s] of Object.entries(chat.sessions)) if (s.seen > u) delete chat.sessions[k]; }
+
+async function rerun(chat, p, prompt = null) {
+  if (chat.pending || busyElsewhere.has(chat.id)) { toast("Wait for the answer in progress"); return; }
+  const t = lastTurn(chat); if (!t) return;
+  const user = chat.messages[t.u];
+  const keep = { messages: chat.messages.slice(), content: user.content, sessions: { ...chat.sessions } };
+  const versions = !t.a ? [] : t.a.versions ? t.a.versions.map((x, i) => (i === t.a.v ? versionOf(chat, t.a, t.u) : x)) : [versionOf(chat, t.a, t.u)];
+  if (prompt !== null) { user.content = prompt; logPrompt(prompt, chat.title); }
+  chat.messages.length = t.u + 1;
+  dropSessionsAfter(chat, t.u);
+  setCurrent(p.id);
+  const ans = await runTurn(chat, p);
+  if (!ans) { // stopped: put the earlier answer back
+    chat.messages.splice(0, Infinity, ...keep.messages); user.content = keep.content; chat.sessions = keep.sessions;
+    toast("Stopped. The earlier answer is back");
+  } else if (versions.length) {
+    ans.versions = [...versions, versionOf(chat, ans, t.u)]; ans.v = ans.versions.length - 1;
+  }
+  saveChats();
+  if (activeChat === chat) renderChat();
+}
+
+function pickVersion(chat, a, i) {
+  const t = lastTurn(chat);
+  if (chat.pending || !t || t.a !== a || !a.versions[i] || i === a.v) return;
+  a.versions[a.v] = versionOf(chat, a, t.u);
+  const { prompt, sess, ...ans } = a.versions[i];
+  for (const k of Object.keys(a)) if (k !== "versions") delete a[k];
+  Object.assign(a, ans, { v: i });
+  chat.messages[t.u].content = prompt;
+  dropSessionsAfter(chat, t.u);
+  if (sess) chat.sessions[ans.provider] = { ...sess };
+  saveChats(); renderChat();
+}
+
+function retryMenu(anchor, a) {
+  const list = providers.filter((p) => p.installed).sort((x, y) => (y.id === a.provider) - (x.id === a.provider));
+  showMenu(anchor, [{ heading: "Answer again with" }, ...list.map((p) => ({ label: p.name, logo: p, sub: modelText(p, modelOf(p), effortOf(p)), onClick: () => rerun(activeChat, p) }))]);
+}
+
+// Edit the last prompt: it goes back in the box, and sending it makes a new version of that turn.
+let editing = null; // the chat whose last prompt is in the box
+function startEdit(chat) {
+  const t = lastTurn(chat); if (!t || chat.pending) return;
+  editing = chat;
+  input.value = chat.messages[t.u].content; autoGrow(input); input.focus();
+  renderEditBar();
+}
+function stopEdit() { editing = null; renderEditBar(); }
+function renderEditBar() {
+  const bar = $("#editBar"), on = !!editing && editing === activeChat;
+  bar.hidden = !on;
+  if (on) bar.innerHTML = `${icon("pencil")}<span>Editing your last message. Sending it keeps the earlier answer as a version</span><span class="grow"></span>`;
+  if (on) { const x = document.createElement("button"); x.type = "button"; x.className = "link"; x.textContent = "Cancel"; x.onclick = () => { stopEdit(); input.value = ""; autoGrow(input); }; bar.append(x); }
+}
+
+// ---------- files an answer changed ----------
+// The server snapshots the chat's folder before and after each answer; this shows the difference.
+
+function changesEl(ch) {
+  const add = ch.files.reduce((n, f) => n + (f.add || 0), 0), del = ch.files.reduce((n, f) => n + (f.del || 0), 0);
+  const count = ch.files.length + ch.more;
+  const box = document.createElement("details"); box.className = "changes";
+  box.innerHTML = `<summary>${icon("file")}<span>${count} file${count === 1 ? "" : "s"} changed</span><span class="add">+${add}</span><span class="del">\u2212${del}</span></summary>`;
+  const STATUS = { A: "Added", M: "Changed", D: "Deleted" };
+  for (const f of ch.files) {
+    const row = document.createElement("details"); row.className = "change";
+    row.innerHTML = `<summary><span class="st st-${esc(f.status)}" title="${STATUS[f.status] || f.status}">${esc(f.status)}</span><span class="mono path"></span><span class="grow"></span>${f.add === null ? `<span class="muted">binary</span>` : `<span class="add">+${f.add}</span><span class="del">\u2212${f.del}</span>`}</summary>`;
+    $(".path", row).textContent = f.path;
+    if (f.status !== "D") {
+      const open = document.createElement("button"); open.type = "button"; open.className = "icon-btn"; open.title = "Open the file"; open.setAttribute("aria-label", "Open " + f.path); open.innerHTML = icon("external");
+      open.onclick = (e) => { e.preventDefault(); openLocalFile(ch.dir.replace(/[\\/]+$/, "") + "/" + f.path); };
+      $("summary", row).append(open);
+    }
+    row.addEventListener("toggle", async () => {
+      if (!row.open || row.dataset.loaded) return;
+      row.dataset.loaded = "1";
+      const pre = document.createElement("pre"); pre.className = "diff mono"; pre.textContent = "Loading"; row.append(pre);
+      const r = await api(`/api/changes/diff?${qs({ dir: ch.dir, before: ch.before, after: ch.after, path: f.path })}`);
+      if (!r.ok) { pre.textContent = r.error || "Can't show this diff."; return; }
+      const lines = r.diff.replace(/\n$/, "").split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode)/.test(l));
+      pre.innerHTML = lines.map((l) => `<span class="${l.startsWith("@@") ? "hunk" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : ""}">${esc(l) || " "}</span>`).join("") || "No text changes";
+    });
+    box.append(row);
+  }
+  if (ch.more) box.insertAdjacentHTML("beforeend", `<div class="muted change-more">and ${ch.more} more</div>`);
+  return box;
 }
 
 // ---------- slash commands ----------
@@ -1016,6 +1147,7 @@ $("#chatForm").onsubmit = (e) => {
   if (GOOGLE_WORDS.test(v) && googleHinted !== v && googleHint(v)) { googleHinted = v; return; }
   googleHinted = "";
   input.value = ""; autoGrow(input); slashBox.hidden = true; drawChatPreview();
+  if (editing === activeChat) { stopEdit(); rerun(activeChat, byId[current], v); return; }
   sendChat(v);
 };
 
@@ -2220,13 +2352,13 @@ $("#teamTplBtn").onclick = (e) => templateMenu(e.currentTarget, $("#cmpInput"));
 window.addEventListener("storage", (e) => { if (e.key === "templates") templates = store.get("templates", []); });
 
 // "Ask another AI" on an answer: the same prompt to someone else, or a review of this answer.
-function askOtherMenu(anchor, m) {
+function askOtherMenu(anchor, m, last = false) {
   const i = activeChat.messages.indexOf(m);
   const prompt = [...activeChat.messages.slice(0, i)].reverse().find((x) => x.role === "user");
   const from = (byId[m.provider] || { name: m.provider }).name;
   const others = providers.filter((p) => p.installed);
   const items = [];
-  if (prompt) {
+  if (prompt && !last) {
     items.push({ heading: "Ask the same thing" });
     for (const p of others.filter((p) => p.id !== m.provider)) items.push({ label: `Ask ${p.name} instead`, logo: p, onClick: () => quickAsk(p, prompt.content) });
   }
