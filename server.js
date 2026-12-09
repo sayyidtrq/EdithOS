@@ -697,10 +697,10 @@ function memoryDb() {
   return memDb;
 }
 const REMEMBER = /^[ \t]*\[remember:\s*(.+?)\]\s*$/gim;
-function withMemory(messages) {
+function withMemory(messages, tags = []) {
   const db = memoryDb(); if (!db) return messages;
   const last = messages[messages.length - 1];
-  const found = mem.forPrompt(db, last.content);
+  const found = mem.forPrompt(db, last.content, { tags });
   const block = [
     "[Shared memory: notes saved by the user and by other AIs (Claude, ChatGPT, Gemini). Use them when they help, and don't mention them otherwise.]",
     ...(found.length ? found.map((m) => `- (${m.category}) ${m.content}`) : ["- Nothing saved yet."]),
@@ -708,6 +708,32 @@ function withMemory(messages) {
   ].join("\n");
   return [...messages.slice(0, -1), { ...last, content: `${block}\n\n---\n\n${last.content}` }];
 }
+// ---------- spaces ----------
+// A Space is a preset for chats: instructions sent with every prompt, memory tags, AI, model, folder, access and a
+// starting template. Kept in data/spaces.json; the page sends a chat's space id and the server adds the rest.
+const SPACES = path.join(DATA, "spaces.json");
+const cut = (v, n) => String(v == null ? "" : v).slice(0, n);
+function cleanSpace(s) {
+  return {
+    id: /^[\w-]{1,40}$/.test(s.id) ? s.id : Math.random().toString(36).slice(2, 10),
+    name: cut(s.name, 60).trim() || "Untitled", instructions: cut(s.instructions, 8000), template: cut(s.template, 8000),
+    provider: cut(s.provider, 40), model: cut(s.model, 100), cwd: cut(s.cwd, 1000), access: ["edit", "full"].includes(s.access) ? s.access : "",
+    memoryTags: (Array.isArray(s.memoryTags) ? s.memoryTags : []).map((t) => cut(t, 30).trim()).filter(Boolean).slice(0, 8),
+  };
+}
+function loadSpaces() {
+  try { return JSON.parse(fs.readFileSync(SPACES, "utf8")).filter((s) => s && s.id).map(cleanSpace); } catch { return []; }
+}
+function saveSpaces(list) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(SPACES, JSON.stringify(list.map(cleanSpace), null, 2));
+}
+function withInstructions(messages, space) {
+  const last = messages[messages.length - 1];
+  const block = `[Instructions for this chat (Space "${space.name}"). Follow them in every answer:]\n${space.instructions}`;
+  return [...messages.slice(0, -1), { ...last, content: `${block}\n\n---\n\n${last.content}` }];
+}
+
 function keepMemories(p, out) {
   const db = memoryDb();
   if (!db || !out.ok || !out.text) return out;
@@ -1026,6 +1052,14 @@ const server = http.createServer(async (req, res) => {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
     }
+    if (req.method === "GET" && url.pathname === "/api/spaces") return send(res, 200, { ok: true, spaces: loadSpaces() });
+    if (req.method === "POST" && url.pathname === "/api/spaces") {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const b = JSON.parse(await readBody(req) || "{}");
+      if (!Array.isArray(b.spaces) || b.spaces.length > 100) return send(res, 400, { ok: false, error: "Bad list." });
+      saveSpaces(b.spaces);
+      return send(res, 200, { ok: true, spaces: loadSpaces() });
+    }
     if (req.method === "POST" && url.pathname === "/api/pick-folder") {
       try { return send(res, 200, { ok: true, path: await pickFolder(JSON.parse(await readBody(req) || "{}").start) }); }
       catch (e) { return send(res, 200, { ok: false, error: e.message }); }
@@ -1180,7 +1214,9 @@ const server = http.createServer(async (req, res) => {
         name: m.role === "assistant" && m.name ? String(m.name).slice(0, 40) : "",
       }));
       const useMemory = body.memory === true;
-      if (useMemory) clean = withMemory(clean);
+      const space = loadSpaces().find((s) => s.id === body.space);
+      if (useMemory) clean = withMemory(clean, space ? space.memoryTags : []);
+      if (space && space.instructions) clean = withInstructions(clean, space);
       const opts = {
         session: SAFE_ID.test(session) && session.length <= 100 ? session : "",
         cwd: dir,
