@@ -279,15 +279,18 @@ function renderModels() {
   $("#refreshModels").hidden = !p.canListModels;
 }
 
-$("#refreshModels").onclick = async () => {
-  const p = byId[current]; const btn = $("#refreshModels");
-  btn.disabled = true;
+// Asks the tool which models the signed-in account can use, so the menu follows the subscription.
+async function loadModels(p, quiet) {
   const r = await api("/api/models?provider=" + encodeURIComponent(p.id));
-  btn.disabled = false;
   if (r.ok && r.models.length > 1) {
     p.models = r.models; store.set("modelList:" + p.id, r.models);
-    renderModels(); renderCompare(); toast(`${r.models.length - 1} models from ${p.name}`);
-  } else toast(r.error || "The tool did not return any models");
+    renderModels(); renderCompare();
+    if (!quiet) toast(`${r.models.length - 1} models from ${p.name}`);
+  } else if (!quiet) toast(r.error || "The tool did not return any models");
+}
+$("#refreshModels").onclick = async () => {
+  const btn = $("#refreshModels");
+  btn.disabled = true; await loadModels(byId[current]); btn.disabled = false;
 };
 
 // What the AI may do in this chat. "standard" keeps each tool's own rules (Claude asks, so in this app it refuses;
@@ -2955,6 +2958,7 @@ setInterval(() => { if (googleState.connected && !document.hidden) loadGoogle();
   if (!byId[current]) current = (providers.find((p) => p.installed) || providers[0] || {}).id;
   activeChat = (SIDE && chats.find((c) => c.id === store.get("activeChat", ""))) || draft();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
+  if (!SIDE) for (const p of providers) if (p.installed && p.canListModels) loadModels(p, true);
   loadProjects();
   if (!SIDE) loadGoogle();
   seedTemplates();
