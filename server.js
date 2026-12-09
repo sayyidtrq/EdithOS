@@ -312,7 +312,10 @@ const PICK_PS = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -As
 $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pick a folder'
 try { $d.UseDescriptionForTitle = $true } catch {}
 if ($env:PICK_START -and (Test-Path -LiteralPath $env:PICK_START)) { $d.SelectedPath = $env:PICK_START }
-$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+# An invisible owner at the mouse, so the picker opens on the screen where Browse was clicked, in front.
+$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; FormBorderStyle = 'None'; Opacity = 0;
+  StartPosition = 'Manual'; Size = New-Object System.Drawing.Size 1, 1; Location = [System.Windows.Forms.Cursor]::Position }
+$o.Show(); $o.Activate()
 if ($d.ShowDialog($o) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
 function pickFolder(start) {
   const [cmd, args] = IS_WIN ? [findBin("pwsh") ? "pwsh" : "powershell", ["-NoProfile", "-STA", "-Command", PICK_PS]]
