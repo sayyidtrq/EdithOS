@@ -101,9 +101,9 @@
     </header>
     <div class="team-setup">
       <div id="teamMode" class="seg" role="radiogroup" aria-label="How the team works">
-        <button data-mode="parallel" role="radio">Side by side</button>
-        <button data-mode="relay" role="radio">Relay</button>
-        <button data-mode="review" role="radio">Answer, then merge</button>
+        <button data-mode="parallel" role="radio" data-icon="columns" title="Side by side: each AI answers on its own" aria-label="Side by side"></button>
+        <button data-mode="relay" role="radio" data-icon="relay" title="Relay: each next AI improves the answer" aria-label="Relay"></button>
+        <button data-mode="review" role="radio" data-icon="merge" title="Answer, then merge: the lead combines the answers" aria-label="Answer, then merge"></button>
       </div>
       <div id="teamLeadWrap" class="lead"><span id="teamLeadLabel">Merged by</span><div id="teamLead" class="seg sm lead-pick" role="radiogroup" aria-labelledby="teamLeadLabel"></div></div>
       <span id="teamHelp" class="muted team-help"></span>

@@ -449,7 +449,7 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .team-head p { margin: 2px 0 0; color: var(--ink-3); font-size: 13px; }
 .team-head .btn { display: inline-flex; align-items: center; gap: 6px; }
 .team-setup { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 32px 12px; flex: none; }
-.team-setup .seg button { padding: 0 12px; }
+.team-setup .seg button { padding: 0 10px; }
 .lead-pick button, .team-setup .lead-pick button { padding: 0 8px; }
 .lead { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
 .team-help { font-size: 13px; }

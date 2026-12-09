@@ -50,6 +50,9 @@ const ICONS = {
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  columns: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
+  relay: '<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h9M13 9l3 3-3 3"/>',
+  merge: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
   team: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
@@ -1231,7 +1234,7 @@ function renderTeamSetup() {
   $("#teamLeadWrap").hidden = !mode.lead || list.length < 2;
   $("#teamLeadLabel").textContent = mode.lead || "";
   const order = teamMode === "relay" && list.length > 1 ? ` · Order: ${relayOrder(list).map((p) => p.name).join(" → ")}` : "";
-  $("#teamHelp").textContent = mode.help + order;
+  $("#teamHelp").textContent = `${mode.label}: ${mode.help}${order}`;
 }
 const relayOrder = (list) => { const lead = leadOf(list); return [...list.filter((p) => p !== lead), lead]; };
 
