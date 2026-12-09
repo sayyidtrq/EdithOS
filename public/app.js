@@ -1221,14 +1221,18 @@ function renderCompare() { // the member cards: who is on the team, with which m
 function renderTeamSetup() {
   segPick($("#teamMode"), "mode", teamMode, (v) => { teamMode = v; store.set("teamMode", v); renderTeamSetup(); });
   const list = members(), mode = TEAM_MODES[teamMode];
-  const sel = $("#teamLead"); sel.innerHTML = "";
-  for (const p of list) sel.add(new Option(p.name, p.id, false, p === leadOf(list)));
+  const pick = $("#teamLead"); pick.innerHTML = "";
+  for (const p of list) {
+    const b = document.createElement("button"); b.type = "button"; b.dataset.lead = p.id;
+    b.setAttribute("role", "radio"); b.title = p.name; b.setAttribute("aria-label", p.name);
+    b.append(logo(p)); pick.appendChild(b);
+  }
+  segPick(pick, "lead", leadOf(list)?.id, (v) => { teamLead = v; store.set("teamLead", v); renderTeamSetup(); });
   $("#teamLeadWrap").hidden = !mode.lead || list.length < 2;
   $("#teamLeadLabel").textContent = mode.lead || "";
   const order = teamMode === "relay" && list.length > 1 ? ` · Order: ${relayOrder(list).map((p) => p.name).join(" → ")}` : "";
   $("#teamHelp").textContent = mode.help + order;
 }
-$("#teamLead").onchange = (e) => { teamLead = e.target.value; store.set("teamLead", teamLead); renderTeamSetup(); };
 const relayOrder = (list) => { const lead = leadOf(list); return [...list.filter((p) => p !== lead), lead]; };
 
 function renderTeamBar() {
