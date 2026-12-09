@@ -64,13 +64,20 @@ function userContext(db, { limit = 12 } = {}) {
   return [...always, ...recent].slice(0, limit);
 }
 
-// Memories for one prompt: the profile plus what matches the prompt, without repeats.
-function forPrompt(db, prompt, { limit = 10 } = {}) {
+// Memories with any of these tags, newest first (a Space's memory tags).
+function tagged(db, tags, limit = 8) {
+  const list = (Array.isArray(tags) ? tags : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 8);
+  if (!list.length) return [];
+  return db.prepare(`SELECT * FROM memories WHERE EXISTS (SELECT 1 FROM json_each(memories.tags) WHERE lower(value) IN (${list.map(() => "lower(?)").join(",")})) ORDER BY updated_at DESC LIMIT ?`).all(...list, limit).map(row);
+}
+
+// Memories for one prompt: the profile, the Space's tagged ones, then what matches the prompt, without repeats.
+function forPrompt(db, prompt, { limit = 10, tags = [] } = {}) {
   const found = search(db, prompt, { limit: 6 });
   const base = db.prepare(`SELECT * FROM memories WHERE category IN (${ALWAYS.map(() => "?").join(",")}) ORDER BY updated_at DESC LIMIT 6`).all(...ALWAYS).map(row);
   const out = [];
-  for (const m of [...base, ...found]) if (!out.some((x) => x.id === m.id)) out.push(m);
-  return out.slice(0, limit);
+  for (const m of [...base, ...tagged(db, tags), ...found]) if (!out.some((x) => x.id === m.id)) out.push(m);
+  return out.slice(0, tags.length ? limit + 6 : limit);
 }
 
-module.exports = { open, save, get, remove, list, search, userContext, forPrompt, CATEGORIES, SOURCES };
+module.exports = { open, save, get, remove, list, search, tagged, userContext, forPrompt, CATEGORIES, SOURCES };
