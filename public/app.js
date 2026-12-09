@@ -2037,7 +2037,14 @@ async function projectView() {
 }
 
 $("#projSel").onchange = (e) => openProject(e.target.value);
-$("#projAdd").onclick = () => addProject();
+$("#projAdd").onclick = async () => { // the system picker first; typing the path only if there is none
+  const r = await post("/api/pick-folder", { start: proj.list.find((p) => p.id === proj.id && !p.temp)?.path || "" });
+  if (!r.ok) return addProject();
+  if (!r.path) return;
+  const a = await post("/api/projects", { path: r.path });
+  if (!a.ok) return toast(a.error);
+  await loadProjects(); await openProject(a.project.id);
+};
 $("#fsNewFile").onclick = () => newEntry(false);
 $("#fsNewDir").onclick = () => newEntry(true);
 $("#fsRename").onclick = renameSel;
