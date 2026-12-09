@@ -1,0 +1,27 @@
+// Run: node --test
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const { md } = require("../public/js/markdown.js");
+
+test("escapes HTML before formatting", () => {
+  assert.strictEqual(md("<script>x</script> **b**"), "<p>&lt;script&gt;x&lt;/script&gt; <strong>b</strong></p>");
+});
+
+test("pipe table with alignment", () => {
+  const h = md("| a | b |\n|:-:|--:|\n| 1 | **2** |");
+  assert.match(h, /<table><thead><tr><th style="text-align:center">a<\/th><th style="text-align:right">b<\/th><\/tr><\/thead>/);
+  assert.match(h, /<tbody><tr><td style="text-align:center">1<\/td><td style="text-align:right"><strong>2<\/strong><\/td><\/tr><\/tbody>/);
+});
+
+test("--- is a divider, not a table", () => {
+  assert.strictEqual(md("x\n\n---\n\ny"), "<p>x</p><hr><p>y</p>");
+});
+
+test("code blocks are not formatted", () => {
+  assert.strictEqual(md("```\n**no** | a |\n```"), "<pre><code>**no** | a |</code></pre>");
+});
+
+test("lists and headings", () => {
+  assert.strictEqual(md("# T\n- a\n- b\n1. c"), "<h1>T</h1><ul><li>a</li><li>b</li></ul><ol><li>c</li></ol>");
+});

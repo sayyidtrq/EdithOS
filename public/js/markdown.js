@@ -27,7 +27,7 @@ function md(src) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     let m;
-    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*\|?\s*$/.test(lines[i + 1] || "")) {
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?\s*$/.test(lines[i + 1] || "")) {
       flush(); closeList();
       const align = cells(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : ""));
       const td = (tag, c, j) => `<${tag}${align[j] ? ` style="text-align:${align[j]}"` : ""}>${inline(c)}</${tag}>`;
