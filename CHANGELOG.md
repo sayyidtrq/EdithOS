@@ -5,6 +5,9 @@
 ### Features
 - Retry the last answer with any AI, or edit your last message; every answer to that turn stays as a version.
 - See which files an answer changed, with diffs, from a snapshot of the chat's folder before and after.
+- Markdown tables and dividers in answers render as real tables.
+- Pick a chat's folder, or a new project, with the system folder picker instead of pasting a path.
+- The ChatGPT and Gemini model menus come from the signed-in account and load when the app starts.
 
 ## 0.1.0 (2026-12-07)
 
