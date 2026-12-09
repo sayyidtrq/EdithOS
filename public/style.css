@@ -643,3 +643,11 @@ button.file-chip:hover { color: var(--ink); }
 .diff .del { background: color-mix(in srgb, var(--err) 14%, transparent); color: inherit; }
 .diff .hunk { color: var(--ink-3); }
 .change-more { padding: 6px 12px; border-top: 1px solid var(--line); }
+.side-row { display: flex; align-items: center; justify-content: space-between; }
+.icon-btn.sm { width: 24px; height: 24px; }
+.space-list { flex: none; max-height: 30vh; }
+.space-dot { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--raised); color: var(--ink-2); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+.space-form label { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.space-form .pick-row { margin-top: 12px; }
+.space-form label .pick-row { margin-top: 0; }
+.input.area { height: auto; padding: 8px 12px; resize: vertical; line-height: 20px; }

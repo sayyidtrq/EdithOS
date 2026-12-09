@@ -23,6 +23,8 @@
     <button class="nav-row" data-view="usage" data-icon="usage">Usage</button>
   </nav>
   <button id="newChat" class="new-chat" data-icon="plus">New chat</button>
+  <div class="side-label side-row"><span>Spaces</span><button id="spaceNew" class="icon-btn sm" data-icon="plus" title="New Space: a preset for chats" aria-label="New Space"></button></div>
+  <ul id="spaceList" class="chat-list space-list"></ul>
   <div class="side-label">Chats</div>
   <label class="search"><span data-icon="search"></span><input id="chatSearch" type="search" placeholder="Search" aria-label="Search chats"></label>
   <ul id="chatList" class="chat-list"></ul>
@@ -45,6 +47,7 @@
       <select id="accessSel" class="select" aria-label="What the AI may do in this chat"></select>
       <button id="toolsBtn" class="chip" title="Connectors this AI has, and which ones this chat may use"></button>
       <button id="memBtn" class="icon-btn toggle" data-icon="brain" aria-label="Shared memory"></button>
+      <button id="spaceChip" class="chip" hidden></button>
       <button id="folderBtn" class="chip" title="Folder this chat works in"></button>
       <button id="chatMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Chat actions"></button>
       <button id="sideBtn" class="icon-btn" data-icon="panel" title="Side chat (Ctrl+\)" aria-label="Side chat"></button>
@@ -322,6 +325,27 @@
   </form>
 </dialog>
 
+<dialog id="spaceDlg" class="dlg">
+  <form method="dialog" id="spaceForm" class="space-form">
+    <h2 id="spaceDlgTitle">New Space</h2>
+    <p class="dlg-text">A preset for chats, like Skripsi or IELTS. Its instructions go with every prompt, and memories with its tags come along.</p>
+    <label>Name<input id="spaceName" class="input" maxlength="60" placeholder="IELTS"></label>
+    <label>Instructions<textarea id="spaceInstr" class="input area" rows="4" placeholder="You are my IELTS writing coach. Score each essay by the four band criteria..."></textarea></label>
+    <div class="pick-row"><select id="spaceAi" class="select" aria-label="AI"></select><select id="spaceModel" class="select" aria-label="Model"></select></div>
+    <label>Folder<div class="pick-row"><input id="spaceFolder" class="input" placeholder="Empty temp folder"><button type="button" id="spaceBrowse" class="icon-btn" data-icon="folder" title="Browse for a folder" aria-label="Browse for a folder"></button></div></label>
+    <label>Access<select id="spaceAccess" class="select"><option value="">Standard access</option><option value="edit">Can edit files</option><option value="full">Full access</option></select></label>
+    <label>Memory tags<input id="spaceTags" class="input" placeholder="ielts, msc"></label>
+    <label>Starting message<textarea id="spaceTemplate" class="input area" rows="2" placeholder="Put in the message box of each new chat"></textarea></label>
+    <div id="spaceErr" class="err-text"></div>
+    <div class="dlg-foot">
+      <button type="button" id="spaceDelete" class="btn ghost">Delete</button>
+      <span class="grow"></span>
+      <button type="button" id="spaceCancel" class="btn ghost">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="textDlg" class="dlg">
   <form method="dialog" id="textForm">
     <h2 id="textTitle"></h2>
@@ -365,6 +389,7 @@
 <script src="js/core.js"></script>
 <script src="js/route.js"></script>
 <script src="js/chat.js"></script>
+<script src="js/spaces.js"></script>
 <script src="js/slash.js"></script>
 <script src="js/team.js"></script>
 <script src="js/usage.js"></script>

@@ -164,6 +164,7 @@ function renderFolder() {
   renderAccess();
   renderMemBtn($("#memBtn"), activeChat);
   renderToolsBtn();
+  renderSpaceChip(); renderSpaces();
   const c = activeChat;
   const b = $("#folderBtn");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
@@ -634,14 +635,14 @@ async function askInChat(chat, p, model, effort) {
   const sess = p.canResume && chat.sessions[p.id];
   if (sess) {
     pend.session = sess.id;
-    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), kind: "chat" }, onStep, pend.ctl.signal);
+    const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages.slice(sess.seen)), session: sess.id, cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), space: chat.space || "", kind: "chat" }, onStep, pend.ctl.signal);
     if (!res.sessionLost) return { res, name: sess.name };
     delete chat.sessions[p.id]; // the tool lost it: start a new one with the whole chat
     addStep(pend, { kind: "warn", text: "The session is gone. Starting a new one with the whole chat" });
     pend.session = "";
   }
   const name = p.canName ? chat.title : "";
-  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), name, kind: "chat" }, onStep, pend.ctl.signal);
+  const res = await streamAsk({ provider: p.id, model, effort, messages: wire(p, chat.messages), cwd: chat.cwd, access: chat.access || "standard", memory: chat.memory !== false, ...mcpOf(chat, p), space: chat.space || "", name, kind: "chat" }, onStep, pend.ctl.signal);
   return { res, name };
 }
 
