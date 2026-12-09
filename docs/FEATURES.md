@@ -5,6 +5,13 @@ Everything the app does, in detail. For what each AI can and can't do through it
 - **Chat:** pick an AI (Claude, ChatGPT, Gemini) and a model, then chat. You can switch AI in the
   middle of a chat, and the new one sees the earlier messages. For example, plan with Claude Opus, then
   switch to ChatGPT to write the code.
+- **Auto:** pick Auto in front of the AIs and each message goes to the AI that fits the prompt and still has plan
+  left. An AI whose `routeHints` (keywords in `providers.json`) match the prompt wins while it has 20% or more of
+  its plan left; otherwise the one with the most left. A note in the chat says which AI was picked and why.
+- **Spaces:** presets for chats, in the sidebar. A Space has instructions sent with every prompt, memory tags
+  (memories with those tags come along), an AI and model, a folder, an access level and a starting message.
+  Click a Space for a new chat with all of that; the chip in the chat bar opens it for editing. Kept in
+  `data/spaces.json`.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
   [public/templates.md](../public/templates.md). A template is a `## Name` line and a prompt, with `{{input}}` where your

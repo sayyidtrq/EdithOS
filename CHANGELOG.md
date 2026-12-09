@@ -8,6 +8,12 @@
 - Markdown tables and dividers in answers render as real tables.
 - Pick a chat's folder, or a new project, with the system folder picker instead of pasting a path.
 - The ChatGPT and Gemini model menus come from the signed-in account and load when the app starts.
+- Auto: each message goes to the AI that fits the prompt and still has plan left.
+- Spaces: chat presets with instructions, memory tags, AI, model, folder, access and a starting message.
+
+### Changes
+- Renamed to EdithOS. The PowerShell command is now `edith`.
+- The front end is split into plain scripts in `public/js/`, and `node --test` runs the first tests.
 
 ## 0.1.0 (2026-12-07)
 
