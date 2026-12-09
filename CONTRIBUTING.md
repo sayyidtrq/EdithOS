@@ -19,7 +19,7 @@ node server.js          # http://127.0.0.1:4321
 ```
 
 Edit `public/` and reload the page; restart the server after changing `server.js`, `providers.json` or the other
-`.js` files. Check syntax with `node --check server.js public/app.js`.
+`.js` files. Check syntax with `node --check server.js`, and run the tests with `node --test`.
 
 ## Where things are
 
@@ -29,7 +29,9 @@ Edit `public/` and reload the page; restart the server after changing `server.js
 | `providers.json` | One entry per AI. New AIs go here ([docs/PROVIDERS.md](docs/PROVIDERS.md)) |
 | `memory.js`, `mcp/memory-server.js` | Shared memory (SQLite) and its MCP server |
 | `google.js`, `mcp/google-server.js` | Optional Google Workspace tools and their MCP server |
-| `public/` | The web app: `index.html`, `app.js`, `style.css` |
+| `public/` | The web app: `index.html`, `style.css`, and `js/` |
+| `public/js/` | Plain scripts (no build step) loaded in order by `index.html`, one per area: `markdown.js`, `core.js`, `chat.js`, `team.js`, `projects.js` and so on. They share one global scope, so a file may only use what earlier files define at load time |
+| `test/` | `node --test` checks, such as the Markdown renderer |
 
 ## Pull requests
 
