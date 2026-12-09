@@ -1202,8 +1202,9 @@ function renderCompare() { // the member cards: who is on the team, with which m
     const on = cmpOn[p.id] !== false && p.installed;
     const card = document.createElement("label"); card.className = "cmp-card" + (on ? "" : " off");
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.disabled = !p.installed;
+    cb.setAttribute("aria-label", p.name);
     cb.onchange = () => { cmpOn[p.id] = cb.checked; store.set("compareOn", cmpOn); renderCompare(); renderTeamSetup(); };
-    card.append(cb, logo(p), Object.assign(document.createElement("span"), { textContent: p.name }));
+    card.append(cb, logo(p));
     const sel = document.createElement("select"); sel.className = "select sm"; sel.setAttribute("aria-label", `${p.name} model`);
     fillModelSelect(sel, p);
     card.append(sel);
@@ -1212,7 +1213,7 @@ function renderCompare() { // the member cards: who is on the team, with which m
       fillEffortSelect(es, p);
       card.append(es);
     }
-    card.title = p.installed ? p.goodFor || "" : `Not installed. ${p.login}`;
+    card.title = p.installed ? [p.name, p.goodFor].filter(Boolean).join(" · ") : `${p.name}: not installed. ${p.login}`;
     box.appendChild(card);
   }
 }
