@@ -310,7 +310,7 @@
   <form method="dialog" id="folderForm">
     <h2>Folder for this chat</h2>
     <p class="dlg-text">The AI works in this folder and can read the files in it. Gemini's default mode can also change them, and Codex stays read-only.</p>
-    <input id="folderInput" class="input" placeholder="C:\Users\you\project" aria-label="Folder path">
+    <div class="pick-row"><input id="folderInput" class="input" placeholder="C:\Users\you\project" aria-label="Folder path"><button type="button" id="folderBrowse" class="btn">Browse…</button></div>
     <div id="folderErr" class="err-text"></div>
     <div id="folderRecent" class="recent"></div>
     <div class="dlg-foot">

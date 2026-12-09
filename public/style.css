@@ -188,6 +188,7 @@ kbd { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; bord
 .md ul, .md ol { margin: 0 0 12px; padding-left: 24px; }
 .md li { margin: 2px 0; }
 .md a { color: var(--accent-text); }
+.pick-row { display: flex; gap: 8px; } .pick-row .input { flex: 1; min-width: 0; }
 .md .md-tbl { overflow-x: auto; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; }
 .md table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 20px; }
 .md th, .md td { padding: 6px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; min-width: 80px; }

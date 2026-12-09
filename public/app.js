@@ -371,6 +371,15 @@ function openFolderDialog() {
   dlg.showModal(); $("#folderInput").select();
 }
 $("#folderBtn").onclick = openFolderDialog;
+$("#folderBrowse").onclick = async () => {
+  const btn = $("#folderBrowse"); btn.disabled = true;
+  const r = await post("/api/pick-folder", { start: $("#folderInput").value.trim() || activeChat.cwd || "" });
+  btn.disabled = false;
+  if (!r.ok) { $("#folderErr").textContent = r.error; return; }
+  if (!r.path) return; // cancelled
+  const err = await setFolder(activeChat, r.path);
+  if (err) $("#folderErr").textContent = err; else dlg.close();
+};
 $("#folderCancel").onclick = () => dlg.close();
 $("#folderTemp").onclick = async () => { await setFolder(activeChat, ""); dlg.close(); };
 $("#folderForm").onsubmit = async (e) => {

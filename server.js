@@ -306,6 +306,23 @@ function resolveFolder(input) {
   return realDir(expanded);
 }
 
+// Opens the system's own folder picker on this computer. Resolves to the chosen path, or "" when cancelled.
+// The start folder goes in through an environment variable, never into the script text.
+const PICK_PS = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pick a folder'
+try { $d.UseDescriptionForTitle = $true } catch {}
+if ($env:PICK_START -and (Test-Path -LiteralPath $env:PICK_START)) { $d.SelectedPath = $env:PICK_START }
+$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+if ($d.ShowDialog($o) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
+function pickFolder(start) {
+  const [cmd, args] = IS_WIN ? [findBin("pwsh") ? "pwsh" : "powershell", ["-NoProfile", "-STA", "-Command", PICK_PS]]
+    : process.platform === "darwin" ? ["osascript", ["-e", "POSIX path of (choose folder)"]]
+    : ["zenity", ["--file-selection", "--directory"]];
+  return new Promise((resolve, reject) => require("child_process").execFile(cmd, args,
+    { env: { ...process.env, PICK_START: start || "" }, timeout: 600000, windowsHide: true, encoding: "utf8" },
+    (e, out) => (e && e.code === "ENOENT" ? reject(new Error("No folder picker on this computer. Type the path instead.")) : resolve(String(out || "").trim()))));
+}
+
 // ---------- file changes ----------
 // Before and after a chat answer the folder is snapshotted into a private git repo in data/snapshots (never the
 // folder's own .git, never its index or files), so the chat can show which files the AI changed, with diffs.
@@ -998,6 +1015,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "POST" && url.pathname === "/api/pick-folder") {
+      try { return send(res, 200, { ok: true, path: await pickFolder(JSON.parse(await readBody(req) || "{}").start) }); }
+      catch (e) { return send(res, 200, { ok: false, error: e.message }); }
     }
     if (req.method === "GET" && url.pathname === "/api/folder") {
       try { return send(res, 200, folderInfo(resolveFolder(q("path")))); }
