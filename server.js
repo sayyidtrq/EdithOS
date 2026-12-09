@@ -47,9 +47,9 @@ function loadProviders() {
 }
 
 function publicInfo(p) {
-  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint } = p;
+  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints } = p;
   return {
-    id, name, company, goodFor, color, logo, models, login, command, resumeHint,
+    id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints,
     efforts: p.effortArgs ? p.efforts || [] : [],
     access: Object.keys(p.access || {}),
     canLoadHistory: !!SESSION_HISTORY[p.sessionList],

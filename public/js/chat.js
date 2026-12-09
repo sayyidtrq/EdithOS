@@ -23,26 +23,43 @@ function showView(v) {
 
 // ---------- chat: AI, model, folder ----------
 
+// Auto: each message goes to the AI with the most plan left that fits the prompt (see route.js).
+let autoRoute = store.get("autoRoute", false);
+function setAuto(on) {
+  autoRoute = on; store.set("autoRoute", on);
+  if (on) for (const p of providers) if (p.installed) checkLimit(p); // fresh "% left" for the next pick
+  renderPickers(); renderModels();
+}
+
 function setCurrent(id) {
   if (!byId[id]) return;
   current = id; store.set("provider", id);
+  if (autoRoute) { autoRoute = false; store.set("autoRoute", false); }
   renderPickers(); renderModels(); renderChat();
 }
 
 function renderPickers() {
   const box = $("#pickers"); box.innerHTML = "";
+  const a = document.createElement("button");
+  a.type = "button"; a.className = autoRoute ? "on" : "";
+  a.setAttribute("role", "radio"); a.setAttribute("aria-checked", autoRoute);
+  a.title = "Auto: each message goes to the AI with the most plan left that fits the prompt";
+  a.innerHTML = icon("route") + "<span>Auto</span>";
+  a.onclick = () => setAuto(true);
+  box.appendChild(a);
   for (const p of providers) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = (p.id === current ? "on" : "") + (p.installed ? "" : " missing");
-    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", p.id === current);
+    const on = !autoRoute && p.id === current;
+    b.className = (on ? "on" : "") + (p.installed ? "" : " missing");
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on);
     b.title = p.installed ? p.goodFor || p.name : `Not installed. ${p.login}`;
     b.append(logo(p), Object.assign(document.createElement("span"), { textContent: p.name }));
     b.onclick = () => setCurrent(p.id);
     box.appendChild(b);
   }
   const p = byId[current];
-  $("#chatInput").placeholder = p ? `Message ${p.name}` : "Message";
+  $("#chatInput").placeholder = autoRoute ? "Message (Auto picks the AI)" : p ? `Message ${p.name}` : "Message";
 }
 
 function fillModelSelect(sel, p) {
@@ -85,7 +102,9 @@ function renderModels() {
   const p = byId[current]; if (!p) return;
   fillModelSelect($("#modelSel"), p);
   fillEffortSelect($("#effortSel"), p);
-  $("#refreshModels").hidden = !p.canListModels;
+  $("#refreshModels").hidden = !p.canListModels || autoRoute;
+  $("#modelSel").hidden = autoRoute; // Auto uses each AI's own model and effort choice
+  if (autoRoute) $("#effortSel").hidden = true;
 }
 
 // Asks the tool which models the signed-in account can use, so the menu follows the subscription.
@@ -627,8 +646,9 @@ async function askInChat(chat, p, model, effort) {
 }
 
 async function sendChat(text) {
-  const p = byId[current];
   const chat = activeChat;
+  const route = autoRoute && !chat.pending && text.trim() ? pickRoute(providers, limitCache, text) : null;
+  const p = route ? route.p : byId[current];
   if (!p || chat.pending || !text.trim()) return;
   if (busyElsewhere.has(chat.id)) { toast(SIDE ? "This chat is answering in the main window" : "This chat is answering in the side chat"); return; }
   if (!chats.includes(chat)) {
@@ -638,6 +658,7 @@ async function sendChat(text) {
   logPrompt(text, chat.title);
   const files = chatAtt.take();
   chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
+  if (route) chat.messages.push({ role: "note", content: `Auto picked ${p.name}: ${route.why}` });
   await runTurn(chat, p);
 }
 

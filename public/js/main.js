@@ -25,6 +25,7 @@
   if (!byId[current]) current = (providers.find((p) => p.installed) || providers[0] || {}).id;
   activeChat = (SIDE && chats.find((c) => c.id === store.get("activeChat", ""))) || draft();
   renderPickers(); renderModels(); renderChatList(); renderChat(); renderCompare();
+  if (autoRoute && !SIDE) for (const p of providers) if (p.installed) checkLimit(p);
   if (!SIDE) for (const p of providers) if (p.installed && p.canListModels) loadModels(p, true);
   loadProjects();
   if (!SIDE) loadGoogle();
