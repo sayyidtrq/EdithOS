@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Google Workspace tools as an MCP server (stdio), for the personal agent (Gemini / agy). No packages.
-// Sign in first on the Google page in AI Orchestrator. Sending email and creating calendar events are queued
+// Sign in first on the Google page in EdithOS. Sending email and creating calendar events are queued
 // there for your approval; nothing is sent by the AI on its own.
 //
-//   agy mcp add google-workspace node "C:\path\to\ai-orchestrator\mcp\google-server.js"
+//   agy mcp add google-workspace node "C:\path\to\EdithOS\mcp\google-server.js"
 "use strict";
 const path = require("path");
 const readline = require("readline");
@@ -22,9 +22,9 @@ const TOOLS = [
   { name: "gmail_search", description: "Search the user's Gmail. Uses Gmail search syntax, like 'from:boss newer_than:7d' or 'is:unread'. Returns ids, senders, subjects and snippets.", inputSchema: { type: "object", properties: { query: str("Gmail search"), max: { type: "number", default: 10 } } } },
   { name: "gmail_read", description: "Read one email in full, by the id from gmail_search.", inputSchema: { type: "object", properties: { id: str("Message id") }, required: ["id"] } },
   { name: "gmail_create_draft", description: "Save an email as a draft in Gmail for the user to review and send. Prefer this to gmail_send.", inputSchema: { type: "object", properties: { to: str("Addresses, comma separated"), cc: str("Optional"), subject: str(""), body: str("Plain text") }, required: ["to", "subject", "body"] } },
-  { name: "gmail_send", description: "Ask to send an email. It is NOT sent right away: it waits for the user's approval in AI Orchestrator. Tell the user it is waiting for approval.", inputSchema: { type: "object", properties: { to: str("Addresses, comma separated"), cc: str("Optional"), subject: str(""), body: str("Plain text") }, required: ["to", "subject", "body"] } },
+  { name: "gmail_send", description: "Ask to send an email. It is NOT sent right away: it waits for the user's approval in EdithOS. Tell the user it is waiting for approval.", inputSchema: { type: "object", properties: { to: str("Addresses, comma separated"), cc: str("Optional"), subject: str(""), body: str("Plain text") }, required: ["to", "subject", "body"] } },
   { name: "calendar_list_events", description: "List events on the user's main Google Calendar.", inputSchema: { type: "object", properties: { days: { type: "number", default: 7, description: "How many days ahead" }, from: str("Start, ISO date or time. Default now"), query: str("Optional text to match") } } },
-  { name: "calendar_create_event", description: "Ask to create a calendar event (and invite people). It waits for the user's approval in AI Orchestrator first. Tell the user it is waiting for approval.", inputSchema: { type: "object", properties: { summary: str("Title"), start: str("ISO time with offset, like 2026-12-08T14:00:00+07:00, or a date like 2026-12-08 for all day"), end: str("Same format as start"), description: str(""), location: str(""), attendees: { type: "array", items: { type: "string" }, description: "Emails to invite" } }, required: ["summary", "start", "end"] } },
+  { name: "calendar_create_event", description: "Ask to create a calendar event (and invite people). It waits for the user's approval in EdithOS first. Tell the user it is waiting for approval.", inputSchema: { type: "object", properties: { summary: str("Title"), start: str("ISO time with offset, like 2026-12-08T14:00:00+07:00, or a date like 2026-12-08 for all day"), end: str("Same format as start"), description: str(""), location: str(""), attendees: { type: "array", items: { type: "string" }, description: "Emails to invite" } }, required: ["summary", "start", "end"] } },
   { name: "drive_search", description: "Search the user's Google Drive by text in file names and contents. Empty query lists recent files.", inputSchema: { type: "object", properties: { query: str(""), max: { type: "number", default: 10 } } } },
   { name: "drive_read", description: "Read a Google Doc, Sheet (as CSV), Slides or text file from Drive, by id from drive_search.", inputSchema: { type: "object", properties: { id: str("File id") }, required: ["id"] } },
   { name: "tasks_list", description: "List the user's open Google Tasks.", inputSchema: { type: "object", properties: {} } },
@@ -36,7 +36,7 @@ async function call(name, args) {
   if (google.NEEDS_APPROVAL.has(name)) {
     const desc = g.describe(name, args || {});
     getQueue().add(name, args || {}, desc, process.env.AIO_SOURCE || "gemini");
-    return `Waiting for the user's approval: "${desc.title}". It has not happened yet. The user approves it on the Google page in AI Orchestrator.`;
+    return `Waiting for the user's approval: "${desc.title}". It has not happened yet. The user approves it on the Google page in EdithOS.`;
   }
   return g.run(name, args);
 }

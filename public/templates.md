@@ -1,6 +1,6 @@
 # Templates
 
-Prompt templates for AI Orchestrator. Each template is a `## Name` heading followed by the prompt.
+Prompt templates for EdithOS. Each template is a `## Name` heading followed by the prompt.
 `{{input}}` marks where your own text goes: the cursor lands there when you pick the template.
 Import this format from the Templates menu, or ask an AI to write more in the same format.
 

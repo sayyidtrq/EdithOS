@@ -1,4 +1,4 @@
-# AI Orchestrator
+# EdithOS
 
 One local app for the AI subscriptions you already pay for. Chat with Claude, ChatGPT and Gemini from one page,
 switch between them mid-chat, or put several on one prompt as a team. It runs each company's **official command
@@ -47,13 +47,13 @@ reports are welcome.
 ## Quick start
 
 ```sh
-git clone https://github.com/sayyidtrq/ai-orchestrator.git
-cd ai-orchestrator
+git clone https://github.com/sayyidtrq/EdithOS.git
+cd EdithOS
 node server.js        # then open http://127.0.0.1:4321
 ```
 
 On Windows you can also run `.\start.ps1` in PowerShell (opens the browser; `-Port 5000`, `-NoBrowser`,
-`-Install` adds an `aio` command) or double-click `start.bat`. Press Ctrl+C to stop.
+`-Install` adds an `edith` command) or double-click `start.bat`. Press Ctrl+C to stop.
 
 | Setting | Default | What it does |
 |---------|---------|--------------|

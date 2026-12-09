@@ -3,7 +3,7 @@
 // themselves. Same data as the app: data/app.db. No packages: MCP over stdio is one JSON-RPC message per line.
 //
 // Register it once in each tool (see README, "Shared memory"):
-//   claude mcp add shared-memory -- node "C:\path\to\ai-orchestrator\mcp\memory-server.js"
+//   claude mcp add shared-memory -- node "C:\path\to\EdithOS\mcp\memory-server.js"
 "use strict";
 const path = require("path");
 const readline = require("readline");

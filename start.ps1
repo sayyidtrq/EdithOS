@@ -1,10 +1,10 @@
 <#
-  AI Orchestrator launcher for PowerShell.
+  EdithOS launcher for PowerShell.
 
     .\start.ps1                 start the app and open it in your browser
     .\start.ps1 -Port 5000      use another port
     .\start.ps1 -NoBrowser      start without opening the browser
-    .\start.ps1 -Install        add an "aio" command to your PowerShell profile, then you can type: aio
+    .\start.ps1 -Install        add an "edith" command to your PowerShell profile, then you can type: edith
 
   Press Ctrl+C to stop the app.
 #>
@@ -18,14 +18,14 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 
 if ($Install) {
-  $line = "function aio { & '$here\start.ps1' @args }"
+  $line = "function edith { & '$here\start.ps1' @args }"
   if (-not (Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force | Out-Null }
   if (Select-String -Path $PROFILE -SimpleMatch $line -Quiet) {
-    Write-Host "The aio command is already in $PROFILE"
+    Write-Host "The edith command is already in $PROFILE"
   } else {
-    Add-Content -Path $PROFILE -Value "`n# AI Orchestrator`n$line"
-    Write-Host "Added the aio command to $PROFILE"
-    Write-Host "Open a new PowerShell window, then type: aio"
+    Add-Content -Path $PROFILE -Value "`n# EdithOS`n$line"
+    Write-Host "Added the edith command to $PROFILE"
+    Write-Host "Open a new PowerShell window, then type: edith"
   }
   return
 }

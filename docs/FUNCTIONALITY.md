@@ -1,4 +1,4 @@
-# What AI Orchestrator can and can't do
+# What EdithOS can and can't do
 
 Tested on Windows 11 on 6 December 2026, with Claude Code (Sonnet 5.5 and Haiku 5.5), Codex (GPT-6 Luna on a
 ChatGPT plan) and Antigravity CLI (Gemini, default model). Each check went through the app's own `/api/ask` in a

@@ -1,4 +1,4 @@
-// AI Orchestrator front end. Plain JavaScript, no build step, no packages.
+// EdithOS front end. Plain JavaScript, no build step, no packages.
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];

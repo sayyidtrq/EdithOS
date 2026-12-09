@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI Orchestrator: chat with any of your AI subscriptions, or compare them side by side.
+// EdithOS: chat with any of your AI subscriptions, or compare them side by side.
 // It drives each company's official command line tool, signed in with your subscription.
 // No API keys, no extra packages. Needs Node 18 or newer. Runs only on your computer.
 // AIs are listed in providers.json. Add a new one there, no code changes needed.
@@ -23,7 +23,7 @@ const USAGE_LOG = path.join(DATA, "usage.jsonl");
 
 // Empty scratch folder, used when a chat has no folder of its own,
 // so the tools never run inside one of your projects by accident.
-const WORKDIR = path.join(os.tmpdir(), "ai-orchestrator-workdir");
+const WORKDIR = path.join(os.tmpdir(), "ai-orchestrator-workdir"); // old name kept: sessions made there stay findable
 fs.mkdirSync(WORKDIR, { recursive: true });
 const WORKDIR_REAL = realDir(WORKDIR);
 
@@ -1078,7 +1078,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === "GET" && url.pathname === "/api/google/callback") {
         if (q("error")) return page(res, "Google wasn't connected", `Google said: ${htmlEsc(q("error"))}. You can close this tab and try again.`);
-        try { const email = await gws.finishSignIn(q("state"), q("code")); return page(res, "Google is connected", `Signed in${email ? " as " + htmlEsc(email) : ""}. You can close this tab and go back to AI Orchestrator.`); }
+        try { const email = await gws.finishSignIn(q("state"), q("code")); return page(res, "Google is connected", `Signed in${email ? " as " + htmlEsc(email) : ""}. You can close this tab and go back to EdithOS.`); }
         catch (e) { return page(res, "Google wasn't connected", htmlEsc(e.message)); }
       }
       if (req.method === "GET" && url.pathname === "/api/google/actions") return send(res, 200, { ok: true, actions: googleQueue().list() });
@@ -1232,7 +1232,7 @@ server.on("error", (e) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`AI Orchestrator is running at http://${HOST}:${PORT}`);
+  console.log(`EdithOS is running at http://${HOST}:${PORT}`);
   for (const p of Object.values(loadProviders())) {
     const where = findBin(p.command);
     console.log(`  ${p.name.padEnd(10)} ${where ? "ready  (" + where + ")" : "not found. " + p.login}`);

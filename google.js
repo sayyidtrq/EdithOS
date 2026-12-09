@@ -73,7 +73,7 @@ function create(dataDir) {
   }
   async function accessToken() {
     const tok = readJson(TOKEN);
-    if (!tok || !tok.refresh_token) throw new Error("Google isn't connected. Connect it on the Google page in AI Orchestrator.");
+    if (!tok || !tok.refresh_token) throw new Error("Google isn't connected. Connect it on the Google page in EdithOS.");
     if (tok.access_token && tok.expires_at > Date.now()) return tok.access_token;
     let t;
     try { t = await tokenRequest({ refresh_token: tok.refresh_token, grant_type: "refresh_token" }); }

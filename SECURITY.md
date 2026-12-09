@@ -1,6 +1,6 @@
 # Security
 
-AI Orchestrator starts AI command line tools that can read files and, with the **Can edit files** or
+EdithOS starts AI command line tools that can read files and, with the **Can edit files** or
 **Full access** levels, change files and run commands as your user. Treat it like a terminal.
 
 ## How it is meant to run
@@ -23,7 +23,7 @@ AI Orchestrator starts AI command line tools that can read files and, with the *
 ## Reporting a vulnerability
 
 Please report it privately with GitHub's **Report a vulnerability** button on the
-[Security tab](https://github.com/sayyidtrq/ai-orchestrator/security), not in a public issue. Say what an attacker
+[Security tab](https://github.com/sayyidtrq/EdithOS/security), not in a public issue. Say what an attacker
 can do and how to reproduce it. You'll get an answer within a week.
 
 Only the latest release is supported.
