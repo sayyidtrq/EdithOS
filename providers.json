@@ -150,6 +150,10 @@
       "sessionField": "thread_id",
       "usageField": "usage",
       "resumeHint": "codex resume {session}",
+      "listModels": [
+        "debug",
+        "models"
+      ],
       "sessionList": "codex-index",
       "models": [
         {

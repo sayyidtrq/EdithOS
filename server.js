@@ -458,6 +458,13 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
 async function listModels(p) {
   const r = await run(p.command, p.listModels, { timeout: 60000 });
   if (r.code !== 0) return { ok: false, error: (r.err || r.out || "Could not list models").trim().slice(0, 500) };
+  // codex debug models prints the account's catalog as JSON: keep the models its own picker lists, in its order.
+  try {
+    const cat = JSON.parse(r.out).models;
+    if (Array.isArray(cat)) return { ok: true, models: [{ id: "", label: "Default" }, ...cat
+      .filter((m) => m.slug && m.visibility === "list").sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      .map((m) => ({ id: m.slug, label: m.display_name || m.slug }))] };
+  } catch {}
   // Lines look like "model-id" or "model-id<tab or 2+ spaces>Label" (agy prints the second form).
   const seen = new Set();
   const models = [];
