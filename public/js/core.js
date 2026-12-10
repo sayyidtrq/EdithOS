@@ -75,7 +75,13 @@ const skills = { list: [], commands: [], loaded: false, loading: null, provider:
 
 // ---------- helpers ----------
 
-const secs = (ms) => (ms / 1000).toFixed(1) + "s";
+// Elapsed time: "12.3s" under a minute, then "6m 38s", "1h 5m", "2d 3h".
+function secs(ms) {
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(1) + "s";
+  const [d, h, m] = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60];
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${Math.floor(s % 60)}s`;
+}
 const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
 const shortId = (id) => String(id || "").slice(0, 8);
 const baseName = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;

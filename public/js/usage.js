@@ -141,7 +141,7 @@ function renderStats(now, prev) {
   const stat = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s || "&nbsp;"}</div></div>`;
   $("#usageStats").innerHTML =
     stat("Answers", a.n.toLocaleString("en-US"), delta(a.n, b.n, { pct: true }) || (a.cmp ? `${a.cmp} in Compare` : "")) +
-    stat("Average answer time", a.n ? secs(a.avg) : "–", a.n && b.n ? delta(a.avg / 1000, b.avg / 1000, { fmt: (v) => v.toFixed(1) + "s", lowerIsBetter: true }) : "From send to full answer") +
+    stat("Average answer time", a.n ? secs(a.avg) : "–", a.n && b.n ? delta(a.avg / 1000, b.avg / 1000, { fmt: (v) => secs(v * 1000), lowerIsBetter: true }) : "From send to full answer") +
     stat("Tokens", num(a.tin + a.tout), `${num(a.tin)} in · ${num(a.tout)} out`) +
     stat("Answered without error", a.all ? `${Math.round(rate(a))}%` : "–", a.all ? `${(a.all - a.n).toLocaleString("en-US")} failed of ${a.all.toLocaleString("en-US")}` : "");
 }
