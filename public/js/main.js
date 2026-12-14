@@ -28,6 +28,7 @@
   if (autoRoute && !SIDE) for (const p of providers) if (p.installed) checkLimit(p);
   if (!SIDE) for (const p of providers) if (p.installed && p.canListModels) loadModels(p, true);
   loadSpaces();
+  if (!SIDE) { loadSchedules(); setInterval(loadSchedules, 60000); }
   loadProjects();
   if (!SIDE) loadGoogle();
   seedTemplates();

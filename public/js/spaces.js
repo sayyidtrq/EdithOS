@@ -58,8 +58,8 @@ function startSpace(s) {
 // ---------- the Space dialog ----------
 const sdlg = $("#spaceDlg");
 let editing_space = null;
-function fillSpaceModels(pid, chosen) {
-  const sel = $("#spaceModel"); sel.innerHTML = "";
+function fillSpaceModels(pid, chosen, sel = $("#spaceModel")) {
+  sel.innerHTML = "";
   const p = byId[pid];
   sel.disabled = !p;
   sel.add(new Option(p ? "Its default model" : "Model: as the AI is set", ""));

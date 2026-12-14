@@ -18,6 +18,7 @@
     <button class="nav-row" data-view="team" data-icon="team">Team</button>
     <button class="nav-row" data-view="memory" data-icon="brain">Memory</button>
     <button class="nav-row" data-view="google" data-icon="mail">Google<span class="count" hidden></span></button>
+    <button class="nav-row" data-view="schedules" data-icon="clock">Schedules</button>
     <button class="nav-row" data-view="projects" data-icon="folder">Projects</button>
     <button class="nav-row" data-view="sessions" data-icon="sessions">Sessions</button>
     <button class="nav-row" data-view="usage" data-icon="usage">Usage</button>
@@ -132,6 +133,14 @@
   </section>
 
   <!-- MEMORY -->
+  <section id="view-schedules" class="view scroll">
+    <header class="page-head row">
+      <div class="grow"><h1>Schedules</h1><p>Prompts that run by themselves while EdithOS is on. Each one answers into its own chat</p></div>
+      <button id="schedNew" class="btn primary" data-icon="plus">New schedule</button>
+    </header>
+    <ul id="schedList" class="sess-list"></ul>
+  </section>
+
   <section id="view-memory" class="view scroll">
     <header class="page-head">
       <h1>Memory</h1>
@@ -346,6 +355,25 @@
   </form>
 </dialog>
 
+<dialog id="schedDlg" class="dlg">
+  <form method="dialog" id="schedForm" class="space-form">
+    <h2 id="schedDlgTitle">New schedule</h2>
+    <p class="dlg-text">Runs while EdithOS is on. If the computer was off at that time, it runs once when the app is back that day.</p>
+    <label>Name<input id="schedName" class="input" maxlength="60" placeholder="Morning brief"></label>
+    <label>Prompt<textarea id="schedPrompt" class="input area" rows="4" placeholder="Check my Gmail and Calendar for today and give me a short brief"></textarea></label>
+    <div class="pick-row"><select id="schedAi" class="select" aria-label="AI"></select><select id="schedModel" class="select" aria-label="Model"></select></div>
+    <div class="pick-row"><input id="schedTime" class="input" type="time" aria-label="Time"><select id="schedDays" class="select" aria-label="Days"><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekends">Weekends</option></select></div>
+    <label>Space<select id="schedSpace" class="select"></select></label>
+    <div id="schedErr" class="err-text"></div>
+    <div class="dlg-foot">
+      <button type="button" id="schedDelete" class="btn ghost">Delete</button>
+      <span class="grow"></span>
+      <button type="button" id="schedCancel" class="btn ghost">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="textDlg" class="dlg">
   <form method="dialog" id="textForm">
     <h2 id="textTitle"></h2>
@@ -390,6 +418,7 @@
 <script src="js/route.js"></script>
 <script src="js/chat.js"></script>
 <script src="js/spaces.js"></script>
+<script src="js/schedules.js"></script>
 <script src="js/slash.js"></script>
 <script src="js/team.js"></script>
 <script src="js/usage.js"></script>

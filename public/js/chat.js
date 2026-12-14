@@ -16,6 +16,7 @@ function showView(v) {
   if (v === "projects") projectView();
   if (v === "team") { renderTeam(); $("#cmpInput").focus(); }
   if (v === "memory") loadMemory();
+  if (v === "schedules") loadSchedules();
   if (v === "google") loadGoogle(true);
   syncLoop(v === "projects");
   if (v === "chat") $("#chatInput").focus();
@@ -290,7 +291,6 @@ async function loadChats() {
   $(".side-foot").textContent = "Saved in data/app.db";
 }
 
-// Another pane saved or deleted a chat: take its copy, unless this pane is answering in it.
 // Take the server's copy of a chat (saved by another pane, or by a schedule), unless this pane is answering in it.
 async function pullChat(id) {
   const r = await api(`/api/chats?id=${encodeURIComponent(id)}`);
@@ -306,6 +306,7 @@ async function pullChat(id) {
   return true;
 }
 
+// Another pane saved or deleted a chat: take its copy, unless this pane is answering in it.
 bus && (bus.onmessage = async ({ data: m }) => {
   if (m.type === "busy") { m.on ? busyElsewhere.add(m.id) : busyElsewhere.delete(m.id); renderChatList(); if (activeChat && activeChat.id === m.id) renderChat(); return; }
   const i = chats.findIndex((c) => c.id === m.id);
