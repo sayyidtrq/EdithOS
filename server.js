@@ -119,6 +119,7 @@ function stopTree(child) {
 
 // onLine: called with each full line of stdout as it arrives (for live progress).
 // signal: an AbortSignal; aborting stops the tool (used by the Stop button).
+const secsText = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} minutes` : `${Math.round(ms / 1000)} seconds`);
 function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS, onLine, signal } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -133,8 +134,11 @@ function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS, o
     }
     let out = "", err = "", pending = "", timedOut = "", stopped = false, timer;
     // Streaming runs show they're alive with each line, so only quiet time counts; the rest get a plain limit.
+    // Writing files in the folder or to stderr counts too: a long render or build prints nothing to stdout.
     const arm = () => { clearTimeout(timer); timer = setTimeout(() => { timedOut = "quiet"; stopTree(child); }, timeout); };
     arm();
+    let watcher = null;
+    if (onLine) try { watcher = fs.watch(cwd, { recursive: true }, arm); watcher.on("error", () => {}); } catch {}
     const cap = onLine ? setTimeout(() => { timedOut = "max"; stopTree(child); }, Math.max(timeout, MAX_RUN_MS)) : null;
     const onAbort = () => { stopped = true; stopTree(child); };
     if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener("abort", onAbort, { once: true }); }
@@ -147,8 +151,8 @@ function run(command, args, { stdin = "", cwd = WORKDIR, timeout = TIMEOUT_MS, o
       pending = lines.pop();
       for (const l of lines) if (l.trim()) { try { onLine(l); } catch {} }
     });
-    child.stderr.on("data", (d) => (err += d));
-    const done = (r) => { clearTimeout(timer); clearTimeout(cap); if (signal) signal.removeEventListener("abort", onAbort); resolve({ ...r, timedOut, stopped, ms: Date.now() - started }); };
+    child.stderr.on("data", (d) => { err += d; if (onLine) arm(); });
+    const done = (r) => { clearTimeout(timer); clearTimeout(cap); if (watcher) watcher.close(); if (signal) signal.removeEventListener("abort", onAbort); resolve({ ...r, timedOut, stopped, ms: Date.now() - started }); };
     child.on("error", (e) => done({ code: -1, out, err: e.message, missing: e.code === "ENOENT" }));
     child.on("close", (code) => { if (onLine && pending.trim()) { try { onLine(pending); } catch {} } done({ code, out, err }); });
     child.stdin.on("error", () => {});
@@ -441,7 +445,7 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   if (r.missing) return { ok: false, ms: r.ms, error: `"${p.command}" is not installed or not on your PATH.\n${p.login}` };
   if (r.timedOut) return { ok: false, ms: r.ms, error: r.timedOut === "max"
     ? `Stopped after ${Math.round(MAX_RUN_MS / 60000)} minutes, the longest one answer may take. Ask for a smaller piece, or raise MAX_RUN_MS.`
-    : `${p.name} went quiet for ${Math.round(TIMEOUT_MS / 1000)} seconds, so it was stopped. Try again, or raise TIMEOUT_MS for slow tasks.` };
+    : `${p.name} went quiet for ${secsText(TIMEOUT_MS)} (no output and no file changes in its folder), so it was stopped. Try again, or raise TIMEOUT_MS for slow tasks.` };
   if (r.code !== 0) {
     const error = explainFailure(p, r);
     return { ok: false, ms: r.ms, error, sessionLost: resumed && /session|conversation|thread|not found|no such|unknown id/i.test(error) };
