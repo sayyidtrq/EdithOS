@@ -715,7 +715,7 @@ const SPACES = path.join(DATA, "spaces.json");
 const cut = (v, n) => String(v == null ? "" : v).slice(0, n);
 function cleanSpace(s) {
   return {
-    id: /^[\w-]{1,40}$/.test(s.id) ? s.id : Math.random().toString(36).slice(2, 10),
+    id: /^[\w-]{1,40}$/.test(s.id || "") ? s.id : Math.random().toString(36).slice(2, 10),
     name: cut(s.name, 60).trim() || "Untitled", instructions: cut(s.instructions, 8000), template: cut(s.template, 8000),
     provider: cut(s.provider, 40), model: cut(s.model, 100), cwd: cut(s.cwd, 1000), access: ["edit", "full"].includes(s.access) ? s.access : "",
     memoryTags: (Array.isArray(s.memoryTags) ? s.memoryTags : []).map((t) => cut(t, 30).trim()).filter(Boolean).slice(0, 8),
