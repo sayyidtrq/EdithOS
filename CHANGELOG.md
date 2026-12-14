@@ -10,6 +10,12 @@
 - The ChatGPT and Gemini model menus come from the signed-in account and load when the app starts.
 - Auto: each message goes to the AI that fits the prompt and still has plan left.
 - Spaces: chat presets with instructions, memory tags, AI, model, folder, access and a starting message.
+- Schedules: prompts that run by themselves at a set time, each answering into its own chat.
+- Board: a kanban of things to do, filled by you, by any AI's `[task: ...]` lines and by the morning brief.
+- Long answer times read as minutes, hours or days.
+
+### Fixes
+- A Space's model applies to its chat only, not to every chat with that AI.
 
 ### Changes
 - Renamed to EdithOS. The PowerShell command is now `edith`.

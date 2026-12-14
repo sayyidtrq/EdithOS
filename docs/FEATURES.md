@@ -12,6 +12,13 @@ Everything the app does, in detail. For what each AI can and can't do through it
   (memories with those tags come along), an AI and model, a folder, an access level and a starting message.
   Click a Space for a new chat with all of that; the chip in the chat bar opens it for editing. Kept in
   `data/spaces.json`.
+- **Schedules:** a prompt, AI, model and Space that run by themselves every day, on weekdays or on weekends at a
+  set time, while EdithOS is on. If the computer was off at that time, it runs once when the app is back that
+  day. Each schedule answers into its own chat, marked unread. Run now, pause and edit on the Schedules page.
+  Kept in `data/schedules.json`.
+- **Board:** a kanban (To do, Doing, Done) in `data/app.db`. Add cards, drag them between columns, double-click
+  to rename. An AI adds a card by ending its answer with `[task: ...]`. The Morning brief button makes a weekday
+  07:00 Gemini schedule that reads Gmail, Calendar and Tasks (Google must be connected) and adds the day's tasks.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
   [public/templates.md](../public/templates.md). A template is a `## Name` line and a prompt, with `{{input}}` where your
