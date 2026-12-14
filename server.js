@@ -768,13 +768,13 @@ async function runScheduleNow(s) {
     if (!p) throw new Error("Unknown AI: " + s.provider);
     let msgs = withMemory([{ role: "user", content: s.prompt, name: "" }], space ? space.memoryTags : []);
     if (space && space.instructions) msgs = withInstructions(msgs, space);
-    out = keepMemories(p, await ask(p, s.model, msgs, { cwd: resolveFolder(space ? space.cwd : ""), access: (space && space.access) || "standard" }));
+    out = keepTasks(p, keepMemories(p, await ask(p, s.model, msgs, { cwd: resolveFolder(space ? space.cwd : ""), access: (space && space.access) || "standard" })));
   } catch (e) { out = { ok: false, ms: 0, error: e.message }; }
   logUsage({ t: Date.now(), provider: s.provider, model: s.model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
   const id = "sch-" + s.id;
   const chat = getChat(id) || { id, title: s.name, at: 0, cwd: "", sessions: {}, messages: [], ...(s.space ? { space: s.space } : {}) };
   chat.messages.push({ role: "note", content: `Scheduled: ${s.name}` }, { role: "user", content: s.prompt },
-    { role: "assistant", provider: s.provider, model: s.model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}) });
+    { role: "assistant", provider: s.provider, model: s.model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}) });
   chat.at = Date.now(); chat.unread = true;
   saveChat(chat);
   // ponytail: whole-file rewrite of a small JSON list; move to SQLite if schedules ever run in parallel often.
@@ -782,6 +782,15 @@ async function runScheduleNow(s) {
   return { ok: out.ok, chat: id, error: out.ok ? "" : out.error };
 }
 setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSchedule(s).catch((e) => console.error("Schedule " + s.name + ": " + e.message)); }, 30000).unref();
+
+// The board (board.js), in the same app.db as the chats. An answer's "[task: ...]" lines become cards.
+const board = require("./board");
+let boardReady = false;
+const boardDb = () => { const d = chatDb(); if (!d) throw httpErr(500, "The board needs Node 22.5 or newer (built-in SQLite)."); if (!boardReady) { board.init(d); boardReady = true; } return d; };
+function keepTasks(p, out) {
+  if (!out.ok || !out.text || !/\[task:/i.test(out.text)) return out;
+  try { const r = board.takeTasks(boardDb(), out.text, p.id); return r.added.length ? { ...out, text: r.text, tasks: r.added } : { ...out, text: r.text }; } catch { return out; }
+}
 
 function keepMemories(p, out) {
   const db = memoryDb();
@@ -1101,6 +1110,13 @@ const server = http.createServer(async (req, res) => {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
     }
+    if (req.method === "GET" && url.pathname === "/api/board") return send(res, 200, { ok: true, cards: board.list(boardDb()) });
+    if (req.method === "POST" && (url.pathname === "/api/board/save" || url.pathname === "/api/board/delete")) {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const b = JSON.parse(await readBody(req) || "{}");
+      if (url.pathname === "/api/board/delete") { board.remove(boardDb(), b.id); return send(res, 200, { ok: true }); }
+      try { return send(res, 200, { ok: true, card: board.save(boardDb(), { ...b, source: "user" }) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
     if (req.method === "GET" && url.pathname === "/api/schedules") return send(res, 200, { ok: true, schedules: loadSchedules(), running: [...schedRunning] });
     if (req.method === "POST" && url.pathname.startsWith("/api/schedules")) {
       if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
@@ -1296,6 +1312,7 @@ const server = http.createServer(async (req, res) => {
         let out = await ask(p, safeModel, clean, opts);
         out.changes = await changesSince(dir, before);
         if (useMemory) out = keepMemories(p, out);
+        out = keepTasks(p, out);
         log(out);
         return send(res, 200, { ...out, cwd: dir });
       }
@@ -1308,6 +1325,7 @@ const server = http.createServer(async (req, res) => {
       let out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
       out.changes = await changesSince(dir, before);
       if (useMemory) out = keepMemories(p, out);
+      out = keepTasks(p, out);
       log(out);
       write({ type: "done", ...out, cwd: dir });
       return res.end();
