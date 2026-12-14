@@ -120,7 +120,8 @@ function modelLabel(p, id) {
   const m = p && (p.models || []).find((x) => x.id === id);
   return m ? m.label : id || "Default";
 }
-const modelOf = (p) => modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : "");
+// A chat can keep its own model per AI (chat.models, set by a Space); otherwise the AI's chosen model.
+const modelOf = (p, chat) => (chat && chat.models && chat.models[p.id]) || (modelChoice[p.id] ?? (p.models[0] ? p.models[0].id : ""));
 const effortOf = (p) => ((p.efforts || []).includes(effortChoice[p.id]) ? effortChoice[p.id] : "");
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const modelText = (p, model, effort) => modelLabel(p, model) + (effort ? ` · ${cap(effort)}` : "");

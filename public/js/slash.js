@@ -74,11 +74,11 @@ function buildSlash(v) {
   if (cmd === "/model" && p) {
     const f = arg.trim().toLowerCase();
     const items = p.models.filter((m) => (m.id + " " + m.label).toLowerCase().includes(f)).map((m) => ({
-      group: `${p.name} models`, c: m.label, a: m.id, d: m.id === modelOf(p) ? "In use" : "",
-      pick: () => { input.value = ""; afterInput(); setModel(p, m.id); toast(`${p.name}: ${m.label}`); },
+      group: `${p.name} models`, c: m.label, a: m.id, d: m.id === modelOf(p, activeChat) ? "In use" : "",
+      pick: () => { input.value = ""; afterInput(); setModel(p, m.id, activeChat); toast(`${p.name}: ${m.label}`); },
     }));
     if (f && /^[\w.:\-\/]+$/.test(arg.trim()) && !p.models.some((m) => m.id === arg.trim())) {
-      items.push({ group: `${p.name} models`, c: `Use "${arg.trim()}"`, d: "Any model name the tool accepts", pick: () => { input.value = ""; afterInput(); setModel(p, arg.trim()); toast(`${p.name}: ${arg.trim()}`); } });
+      items.push({ group: `${p.name} models`, c: `Use "${arg.trim()}"`, d: "Any model name the tool accepts", pick: () => { input.value = ""; afterInput(); setModel(p, arg.trim(), activeChat); toast(`${p.name}: ${arg.trim()}`); } });
     }
     return items;
   }
@@ -140,7 +140,7 @@ function runCommand(cmd, arg) {
     }
     case "/model": {
       const p = byId[current];
-      if (arg && p && /^[\w.:\-\/]+$/.test(arg)) { setModel(p, arg); toast(`${p.name}: ${modelLabel(p, arg)}`); }
+      if (arg && p && /^[\w.:\-\/]+$/.test(arg)) { setModel(p, arg, activeChat); toast(`${p.name}: ${modelLabel(p, arg)}`); }
       else { input.value = "/model "; afterInput(); }
       return true;
     }

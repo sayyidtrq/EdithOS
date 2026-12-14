@@ -62,26 +62,27 @@ function renderPickers() {
   $("#chatInput").placeholder = autoRoute ? "Message (Auto picks the AI)" : p ? `Message ${p.name}` : "Message";
 }
 
-function fillModelSelect(sel, p) {
+function fillModelSelect(sel, p, chat) {
   sel.innerHTML = "";
-  const chosen = modelOf(p);
+  const chosen = modelOf(p, chat);
   const list = [...p.models];
   if (chosen && !list.some((m) => m.id === chosen)) list.push({ id: chosen, label: chosen });
   for (const m of list) sel.add(new Option(m.label, m.id, false, m.id === chosen));
   sel.add(new Option("Other model", "__other__"));
   sel.onchange = () => {
     if (sel.value === "__other__") {
-      fillModelSelect(sel, p);
+      fillModelSelect(sel, p, chat);
       showView("chat"); setCurrent(p.id);
       const t = $("#chatInput"); t.value = "/model "; t.focus(); renderSlash();
       return;
     }
-    setModel(p, sel.value);
+    setModel(p, sel.value, chat);
   };
 }
 
-function setModel(p, id) {
-  modelChoice[p.id] = id; store.set("models", modelChoice);
+function setModel(p, id, chat) {
+  if (chat && chat.models && chat.models[p.id]) { chat.models[p.id] = id; saveChats(); }
+  else { modelChoice[p.id] = id; store.set("models", modelChoice); }
   renderModels(); renderCompare(); renderChat();
 }
 
@@ -100,7 +101,7 @@ function setEffort(p, e) {
 
 function renderModels() {
   const p = byId[current]; if (!p) return;
-  fillModelSelect($("#modelSel"), p);
+  fillModelSelect($("#modelSel"), p, activeChat);
   fillEffortSelect($("#effortSel"), p);
   $("#refreshModels").hidden = !p.canListModels || autoRoute;
   $("#modelSel").hidden = autoRoute; // Auto uses each AI's own model and effort choice
@@ -164,7 +165,7 @@ function renderFolder() {
   renderAccess();
   renderMemBtn($("#memBtn"), activeChat);
   renderToolsBtn();
-  renderSpaceChip(); renderSpaces();
+  renderSpaceChip(); renderSpaces(); renderModels();
   const c = activeChat;
   const b = $("#folderBtn");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
@@ -665,7 +666,7 @@ async function sendChat(text) {
 
 // p answers the chat's last message. Returns the answer it added, or null if you stopped it.
 async function runTurn(chat, p) {
-  const model = modelOf(p), effort = effortOf(p);
+  const model = modelOf(p, chat), effort = effortOf(p);
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
@@ -742,7 +743,7 @@ function pickVersion(chat, a, i) {
 
 function retryMenu(anchor, a) {
   const list = providers.filter((p) => p.installed).sort((x, y) => (y.id === a.provider) - (x.id === a.provider));
-  showMenu(anchor, [{ heading: "Answer again with" }, ...list.map((p) => ({ label: p.name, logo: p, sub: modelText(p, modelOf(p), effortOf(p)), onClick: () => rerun(activeChat, p) }))]);
+  showMenu(anchor, [{ heading: "Answer again with" }, ...list.map((p) => ({ label: p.name, logo: p, sub: modelText(p, modelOf(p, activeChat), effortOf(p)), onClick: () => rerun(activeChat, p) }))]);
 }
 
 // Edit the last prompt: it goes back in the box, and sending it makes a new version of that turn.

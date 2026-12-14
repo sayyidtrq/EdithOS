@@ -46,8 +46,8 @@ $("#spaceChip").onclick = () => { const s = spaceOf(activeChat); if (s) openSpac
 // A new chat with the Space's settings, and its template in the message box.
 function startSpace(s) {
   if (s.provider === "auto") setAuto(true);
-  else if (byId[s.provider]) { setCurrent(s.provider); if (s.model) setModel(byId[s.provider], s.model); }
-  activeChat = { ...draft(), space: s.id, cwd: s.cwd || "", ...(s.access ? { access: s.access } : {}) };
+  else if (byId[s.provider]) setCurrent(s.provider);
+  activeChat = { ...draft(), space: s.id, cwd: s.cwd || "", ...(s.access ? { access: s.access } : {}), ...(s.model && byId[s.provider] ? { models: { [s.provider]: s.model } } : {}) };
   renderChatList(); renderChat(); showView("chat");
   if (SIDE) { store.set("activeChat", ""); renderSideChats(); }
   const t = $("#chatInput");
