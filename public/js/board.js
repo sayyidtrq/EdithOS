@@ -71,5 +71,8 @@ $("#briefSetup").onclick = async () => {
   if (had) { showView("schedules"); openScheduleDialog(had); return; }
   if (!byId.gemini || !byId.gemini.installed) { toast("The morning brief needs Gemini with the Google connector"); return; }
   schedules = [...schedules, { name: "Morning brief", prompt: BRIEF_PROMPT, provider: "gemini", model: "", space: "", time: "07:00", days: "weekdays", on: true }];
-  if (await saveSchedules()) { toast("Morning brief set for weekdays at 07:00. Its tasks land here"); showView("schedules"); }
+  if (!(await saveSchedules())) return;
+  const g = await api("/api/google?agy=1");
+  if (g.ok && (!g.connected || g.added === false)) toastAction("Morning brief set, but Gemini can't read Google yet", "Connect Google", () => showView("google"));
+  else { toast("Morning brief set for weekdays at 07:00. Its tasks land here"); showView("schedules"); }
 };
