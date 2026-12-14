@@ -734,6 +734,55 @@ function withInstructions(messages, space) {
   return [...messages.slice(0, -1), { ...last, content: `${block}\n\n---\n\n${last.content}` }];
 }
 
+// ---------- schedules ----------
+// Prompts that run by themselves (schedule.js says when). Each schedule answers into its own chat, which is
+// marked unread; the page checks /api/schedules and pulls that chat in.
+const sched = require("./schedule");
+const SCHEDULES = path.join(DATA, "schedules.json");
+function cleanSchedule(s) {
+  return {
+    id: /^[\w-]{1,40}$/.test(s.id || "") ? s.id : Math.random().toString(36).slice(2, 10),
+    name: cut(s.name, 60).trim() || "Untitled", prompt: cut(s.prompt, 8000), provider: cut(s.provider, 40), model: cut(s.model, 100),
+    space: cut(s.space, 40), time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time : "07:00", days: sched.DAYS[s.days] ? s.days : "daily",
+    on: s.on !== false, lastRun: Number(s.lastRun) || Date.now(), lastError: cut(s.lastError, 300),
+  };
+}
+function loadSchedules() {
+  try { return JSON.parse(fs.readFileSync(SCHEDULES, "utf8")).filter((s) => s && s.id).map(cleanSchedule); } catch { return []; }
+}
+function saveSchedules(list) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(SCHEDULES, JSON.stringify(list.map(cleanSchedule), null, 2));
+}
+const schedRunning = new Set();
+async function runSchedule(s) {
+  if (schedRunning.has(s.id) || !s.prompt.trim()) return;
+  schedRunning.add(s.id);
+  try { return await runScheduleNow(s); } finally { schedRunning.delete(s.id); }
+}
+async function runScheduleNow(s) {
+  const p = loadProviders()[s.provider];
+  const space = loadSpaces().find((x) => x.id === s.space);
+  let out;
+  try {
+    if (!p) throw new Error("Unknown AI: " + s.provider);
+    let msgs = withMemory([{ role: "user", content: s.prompt, name: "" }], space ? space.memoryTags : []);
+    if (space && space.instructions) msgs = withInstructions(msgs, space);
+    out = keepMemories(p, await ask(p, s.model, msgs, { cwd: resolveFolder(space ? space.cwd : ""), access: (space && space.access) || "standard" }));
+  } catch (e) { out = { ok: false, ms: 0, error: e.message }; }
+  logUsage({ t: Date.now(), provider: s.provider, model: s.model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+  const id = "sch-" + s.id;
+  const chat = getChat(id) || { id, title: s.name, at: 0, cwd: "", sessions: {}, messages: [], ...(s.space ? { space: s.space } : {}) };
+  chat.messages.push({ role: "note", content: `Scheduled: ${s.name}` }, { role: "user", content: s.prompt },
+    { role: "assistant", provider: s.provider, model: s.model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}) });
+  chat.at = Date.now(); chat.unread = true;
+  saveChat(chat);
+  // ponytail: whole-file rewrite of a small JSON list; move to SQLite if schedules ever run in parallel often.
+  saveSchedules(loadSchedules().map((x) => (x.id === s.id ? { ...x, lastRun: Date.now(), lastError: out.ok ? "" : out.error } : x)));
+  return { ok: out.ok, chat: id, error: out.ok ? "" : out.error };
+}
+setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSchedule(s).catch((e) => console.error("Schedule " + s.name + ": " + e.message)); }, 30000).unref();
+
 function keepMemories(p, out) {
   const db = memoryDb();
   if (!db || !out.ok || !out.text) return out;
@@ -1051,6 +1100,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "GET" && url.pathname === "/api/schedules") return send(res, 200, { ok: true, schedules: loadSchedules(), running: [...schedRunning] });
+    if (req.method === "POST" && url.pathname.startsWith("/api/schedules")) {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const b = JSON.parse(await readBody(req) || "{}");
+      if (url.pathname === "/api/schedules/run") {
+        const s = loadSchedules().find((x) => x.id === b.id);
+        if (!s) return send(res, 404, { ok: false, error: "No such schedule." });
+        return send(res, 200, (await runSchedule(s)) || { ok: false, error: "It is already running." });
+      }
+      if (!Array.isArray(b.schedules) || b.schedules.length > 100) return send(res, 400, { ok: false, error: "Bad list." });
+      const old = new Map(loadSchedules().map((s) => [s.id, s]));
+      // The server owns when each one last ran; a new one counts from now, so it doesn't fire for a time already past.
+      saveSchedules(b.schedules.map((s) => { const o = old.get(s.id); return { ...s, lastRun: o ? o.lastRun : Date.now(), lastError: o ? o.lastError : "" }; }));
+      return send(res, 200, { ok: true, schedules: loadSchedules() });
     }
     if (req.method === "GET" && url.pathname === "/api/spaces") return send(res, 200, { ok: true, spaces: loadSpaces() });
     if (req.method === "POST" && url.pathname === "/api/spaces") {
