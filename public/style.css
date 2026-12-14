@@ -72,7 +72,7 @@ main { flex: 1; min-width: 0; display: flex; }
 .select.sm { height: 28px; font-size: 13px; padding-left: 8px; }
 .input { height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); outline: none; width: 100%; transition: border-color .15s var(--ease); }
 .input:focus { border-color: var(--accent); }
-.btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink); white-space: nowrap; transition: background-color .15s var(--ease), border-color .15s var(--ease); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink); white-space: nowrap; transition: background-color .15s var(--ease), border-color .15s var(--ease); }
 .btn:hover { background: var(--raised); }
 .btn:active, .send:active, .chip:active { transform: scale(.97); }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 500; }
