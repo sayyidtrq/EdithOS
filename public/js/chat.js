@@ -17,6 +17,7 @@ function showView(v) {
   if (v === "team") { renderTeam(); $("#cmpInput").focus(); }
   if (v === "memory") loadMemory();
   if (v === "schedules") loadSchedules();
+  if (v === "board") loadBoard();
   if (v === "google") loadGoogle(true);
   syncLoop(v === "projects");
   if (v === "chat") $("#chatInput").focus();
@@ -685,7 +686,8 @@ async function runTurn(chat, p) {
   if (chat === activeChat) renderLive();
   let ans = null;
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
-  else chat.messages.push(ans = { role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.denied ? { denied: res.denied } : {}), ...(res.changes ? { changes: res.changes } : {}) });
+  else chat.messages.push(ans = { role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.tasks ? { tasks: res.tasks } : {}), ...(res.denied ? { denied: res.denied } : {}), ...(res.changes ? { changes: res.changes } : {}) });
+  if (res.tasks) toast(`${p.name} added ${res.tasks.length === 1 ? "a card" : res.tasks.length + " cards"} to the board`);
   if (res.remembered) toast(`${p.name} saved ${res.remembered.length === 1 ? "a memory" : res.remembered.length + " memories"}`);
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };
   chat.at = Date.now();

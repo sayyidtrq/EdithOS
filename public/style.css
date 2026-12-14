@@ -651,3 +651,16 @@ button.file-chip:hover { color: var(--ink); }
 .space-form .pick-row { margin-top: 12px; }
 .space-form label .pick-row { margin-top: 0; }
 .input.area { height: auto; padding: 8px 12px; resize: vertical; line-height: 20px; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 0 32px 32px; align-items: start; }
+.board-col { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 160px; transition: border-color .15s var(--ease); }
+.board-col.over { border-color: var(--accent); }
+.board-col h2 { font-size: 13px; line-height: 20px; margin: 0 4px 8px; }
+.board-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.board-card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 32px 10px 12px; cursor: grab; box-shadow: var(--shadow); }
+.board-card.drag { opacity: .4; }
+.board-card .t { line-height: 20px; overflow-wrap: anywhere; }
+.board-card .meta { color: var(--ink-3); font-size: 12px; margin-top: 4px; }
+.board-card .del { position: absolute; top: 6px; right: 4px; opacity: 0; }
+.board-card:hover .del, .board-card .del:focus-visible { opacity: 1; }
+.board-col[data-col=done] .board-card .t { color: var(--ink-3); text-decoration: line-through; }
+.board-add { margin-top: 8px; }

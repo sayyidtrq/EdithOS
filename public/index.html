@@ -18,6 +18,7 @@
     <button class="nav-row" data-view="team" data-icon="team">Team</button>
     <button class="nav-row" data-view="memory" data-icon="brain">Memory</button>
     <button class="nav-row" data-view="google" data-icon="mail">Google<span class="count" hidden></span></button>
+    <button class="nav-row" data-view="board" data-icon="columns">Board</button>
     <button class="nav-row" data-view="schedules" data-icon="clock">Schedules</button>
     <button class="nav-row" data-view="projects" data-icon="folder">Projects</button>
     <button class="nav-row" data-view="sessions" data-icon="sessions">Sessions</button>
@@ -133,6 +134,14 @@
   </section>
 
   <!-- MEMORY -->
+  <section id="view-board" class="view scroll">
+    <header class="page-head row">
+      <div class="grow"><h1>Board</h1><p>Things to do. Add your own, or let the morning brief add what your mail and calendar ask of you</p></div>
+      <button id="briefSetup" class="btn" data-icon="clock">Morning brief</button>
+    </header>
+    <div id="boardCols" class="board"></div>
+  </section>
+
   <section id="view-schedules" class="view scroll">
     <header class="page-head row">
       <div class="grow"><h1>Schedules</h1><p>Prompts that run by themselves while EdithOS is on. Each one answers into its own chat</p></div>
@@ -419,6 +428,7 @@
 <script src="js/chat.js"></script>
 <script src="js/spaces.js"></script>
 <script src="js/schedules.js"></script>
+<script src="js/board.js"></script>
 <script src="js/slash.js"></script>
 <script src="js/team.js"></script>
 <script src="js/usage.js"></script>
