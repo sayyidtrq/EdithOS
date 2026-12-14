@@ -291,6 +291,21 @@ async function loadChats() {
 }
 
 // Another pane saved or deleted a chat: take its copy, unless this pane is answering in it.
+// Take the server's copy of a chat (saved by another pane, or by a schedule), unless this pane is answering in it.
+async function pullChat(id) {
+  const r = await api(`/api/chats?id=${encodeURIComponent(id)}`);
+  if (!r.ok || !r.chat) return false;
+  const fresh = { sessions: {}, cwd: "", ...r.chat };
+  const j = chats.findIndex((c) => c.id === id); // look again: the list may have changed while waiting
+  if (j >= 0 && chats[j].pending) return false;
+  savedJson.set(fresh.id, chatJson(fresh));
+  if (j >= 0) chats[j] = fresh; else chats.unshift(fresh);
+  chats.sort((a, b) => b.at - a.at);
+  if (activeChat && activeChat.id === fresh.id) activeChat = fresh;
+  if (teamChat && teamChat.id === fresh.id) { teamChat = fresh; renderTeam(); }
+  return true;
+}
+
 bus && (bus.onmessage = async ({ data: m }) => {
   if (m.type === "busy") { m.on ? busyElsewhere.add(m.id) : busyElsewhere.delete(m.id); renderChatList(); if (activeChat && activeChat.id === m.id) renderChat(); return; }
   const i = chats.findIndex((c) => c.id === m.id);
@@ -301,16 +316,7 @@ bus && (bus.onmessage = async ({ data: m }) => {
     if (activeChat && activeChat.id === m.id) { activeChat = draft(); renderChat(); }
     if (teamChat && teamChat.id === m.id) { teamChat = teamDraft(); renderTeam(); }
   } else if (m.type === "saved") {
-    const r = await api(`/api/chats?id=${encodeURIComponent(m.id)}`);
-    if (!r.ok || !r.chat) return;
-    const fresh = { sessions: {}, cwd: "", ...r.chat };
-    const j = chats.findIndex((c) => c.id === m.id); // look again: the list may have changed while waiting
-    if (j >= 0 && chats[j].pending) return;
-    savedJson.set(fresh.id, chatJson(fresh));
-    if (j >= 0) chats[j] = fresh; else chats.unshift(fresh);
-    chats.sort((a, b) => b.at - a.at);
-    if (activeChat && activeChat.id === fresh.id) activeChat = fresh;
-    if (teamChat && teamChat.id === fresh.id) { teamChat = fresh; renderTeam(); }
+    if (!(await pullChat(m.id))) return;
   }
   renderChatList();
   if (activeChat && activeChat.id === m.id) renderChat();
