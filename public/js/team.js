@@ -68,6 +68,10 @@ function renderTeamBar() {
   const b = $("#teamFolder");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
   b.title = c.cwd ? `The team works in ${c.cwd}` : "The team works in an empty temp folder";
+  const sp = $("#teamSpace"); sp.innerHTML = "";
+  sp.hidden = !spaces.length;
+  sp.add(new Option("No Space", ""));
+  for (const s of spaces) sp.add(new Option(s.name, s.id, false, s.id === c.space));
   const sel = $("#teamAccess"); sel.innerHTML = "";
   const levels = new Set(providers.flatMap((p) => p.access || []));
   sel.hidden = !levels.size;
@@ -78,6 +82,14 @@ function renderTeamBar() {
   const busy = !!c.pending;
   $("#cmpSend").hidden = busy; $("#teamStop").hidden = !busy;
 }
+// A Space on a team: its instructions and memory tags go to every AI; a new team also takes its folder and access.
+$("#teamSpace").onchange = (e) => {
+  const c = teamChat, s = spaces.find((x) => x.id === e.target.value);
+  c.space = s ? s.id : undefined;
+  if (s && !c.messages.length) { if (s.cwd) c.cwd = s.cwd; if (s.access) c.access = s.access; }
+  if (chats.includes(c)) saveChats();
+  renderTeamBar(); toast(s ? `Team in ${s.name}` : "No Space");
+};
 $("#teamAccess").onchange = (e) => {
   const v = e.target.value, c = teamChat;
   if (v === "full" && !confirm("Full access turns off every permission check for every AI on this team.\n\nThey can then run any command and change or delete any file your Windows account can reach. Turn it on for this team?")) { renderTeamBar(); return; }
@@ -228,7 +240,7 @@ async function runSlot(c, slot, messages) {
   slot.start = Date.now();
   drawSlot(slot);
   let frame = 0;
-  const res = await streamAsk({ provider: p.id, model: slot.model, effort: slot.effort, messages, cwd: c.cwd, access: c.access || "standard", memory: c.memory !== false, kind: "team" },
+  const res = await streamAsk({ provider: p.id, model: slot.model, effort: slot.effort, messages, cwd: c.cwd, access: c.access || "standard", memory: c.memory !== false, space: c.space || "", kind: "team" },
     (s) => { addStep(slot.live, s); if (!frame) frame = requestAnimationFrame(() => { frame = 0; drawSlot(slot); }); }, c.pending.ctl.signal);
   cancelAnimationFrame(frame);
   if (res.stopped) return null;
