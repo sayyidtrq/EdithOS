@@ -738,6 +738,29 @@ function withInstructions(messages, space) {
   return [...messages.slice(0, -1), { ...last, content: `${block}\n\n---\n\n${last.content}` }];
 }
 
+// ---------- diffs to review ----------
+// A GitHub pull request (its link, via gh) or the chat folder's git changes: "" for what isn't committed yet,
+// a branch name for what HEAD has that the branch doesn't. Returns the diff and a short title.
+const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/;
+const MAX_DIFF = 2 * 1024 * 1024;
+async function getDiff(target, cwd) {
+  const t = String(target || "").trim();
+  if (PR_URL.test(t)) {
+    const [d, v] = await Promise.all([run("gh", ["pr", "diff", t], { timeout: 60000 }), run("gh", ["pr", "view", t, "--json", "title,baseRefName,headRefName"], { timeout: 60000 })]);
+    if (d.missing) throw httpErr(400, "gh (GitHub CLI) is not installed. Get it from cli.github.com, then run: gh auth login");
+    if (d.code !== 0) throw httpErr(400, (d.err || d.out).trim().slice(0, 300) || "gh couldn't get that pull request.");
+    let info = {}; try { info = JSON.parse(v.out); } catch {}
+    const num = t.match(/\/pull\/(\d+)/)[1];
+    return { diff: d.out, name: `pr-${num}.diff`, title: info.title ? `PR #${num}: ${info.title} (${info.headRefName} into ${info.baseRefName})` : `PR #${num}` };
+  }
+  if (t && (!/^[\w./~^-]{1,100}$/.test(t) || t.startsWith("-"))) throw httpErr(400, "Give a GitHub pull request link, a branch name, or nothing for the changes not committed yet.");
+  const dir = resolveFolder(cwd);
+  const d = await run("git", t ? ["diff", `${t}...HEAD`] : ["diff", "HEAD"], { cwd: dir, timeout: 60000 });
+  if (d.missing) throw httpErr(400, "git is not installed.");
+  if (d.code !== 0) throw httpErr(400, (d.err || "git diff failed").trim().slice(0, 300));
+  return { diff: d.out, name: t ? `${t.replace(/[\/.]/g, "-")}-diff.diff` : "changes.diff", title: t ? `What ${path.basename(dir)} has that ${t} doesn't` : `Changes not committed yet in ${path.basename(dir)}` };
+}
+
 // ---------- schedules ----------
 // Prompts that run by themselves (schedule.js says when). Each schedule answers into its own chat, which is
 // marked unread; the page checks /api/schedules and pulls that chat in.
@@ -1113,6 +1136,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "GET" && url.pathname === "/api/diff") {
+      const r = await getDiff(url.searchParams.get("target"), url.searchParams.get("cwd") || "");
+      if (!r.diff.trim()) return send(res, 200, { ok: false, error: "There are no changes to review." });
+      if (r.diff.length > MAX_DIFF) return send(res, 200, { ok: false, error: "This diff is over 2 MB. Review a smaller piece." });
+      return send(res, 200, { ok: true, ...r });
     }
     if (req.method === "GET" && url.pathname === "/api/board") return send(res, 200, { ok: true, cards: board.list(boardDb()) });
     if (req.method === "POST" && (url.pathname === "/api/board/save" || url.pathname === "/api/board/delete")) {
