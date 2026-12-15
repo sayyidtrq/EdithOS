@@ -25,6 +25,18 @@ Everything the app does, in detail. For what each AI can and can't do through it
   comes back as a `[task: ...]` card on the Board. Nothing is posted to GitHub.
 - **Command palette (Ctrl+K):** one search box over pages, AIs, chats, team chats, Spaces, schedules and open cards.
 - **Spaces in Team:** pick a Space in the team bar and its instructions and memory tags go to every AI on the team.
+- **Ask EdithOS from Claude Desktop (or Claude Code, Codex, Gemini CLI):** `mcp/edithos-server.js` is an MCP
+  server with `ask_edithos`, `list_spaces`, `list_tasks` and `add_task`. In Claude Desktop say "ask EdithOS's Gemini
+  to check my calendar" or "/edithos …": Claude sends the prompt, the context from its conversation, and optionally a
+  Space, to the running EdithOS. EdithOS answers with that AI, its Spaces and shared memory; the answer comes back
+  to Claude and also lands in an EdithOS chat (marked unread, with a `#chat=` link) where you can go on. Pass the
+  `chat_id` back to follow up in the same chat. EdithOS must be running. Set it up in Claude Desktop with
+  Settings > Developer > Edit Config, under `"mcpServers"`:
+  ```json
+  "edithos": { "command": "node", "args": ["C:\\path\\to\\EdithOS\\mcp\\edithos-server.js"] }
+  ```
+  Claude Code: `claude mcp add edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"`. Another port:
+  set `EDITHOS_URL`. The ChatGPT and Gemini apps can't call a server on your computer; they need a public HTTPS one.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
   [public/templates.md](../public/templates.md). A template is a `## Name` line and a prompt, with `{{input}}` where your

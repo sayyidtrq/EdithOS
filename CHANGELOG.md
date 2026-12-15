@@ -16,9 +16,11 @@
 - /diff: review a GitHub pull request or a folder's changes; fixes land on the Board.
 - Ctrl+K command palette.
 - Spaces work in Team.
+- Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
+- The page no longer saves an older copy of a chat over answers the server added to it.
 - Long tasks that write files or stderr (like a video render) are no longer stopped as quiet after 5 minutes.
 
 ### Changes
