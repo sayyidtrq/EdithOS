@@ -787,26 +787,33 @@ async function runSchedule(s) {
   schedRunning.add(s.id);
   try { return await runScheduleNow(s); } finally { schedRunning.delete(s.id); }
 }
-async function runScheduleNow(s) {
-  const p = loadProviders()[s.provider];
-  const space = loadSpaces().find((x) => x.id === s.space);
+// One prompt answered into a chat the server keeps (made if new), marked unread for the page to pull in.
+// history: send the chat's earlier messages too (a follow-up); a schedule sends only its prompt.
+async function answerInChat({ chatId, title, provider, model = "", spaceId = "", prompt, note, history = false }) {
+  const p = loadProviders()[provider];
+  const space = loadSpaces().find((x) => x.id === spaceId);
+  const chat = getChat(chatId) || { id: chatId, title, at: 0, cwd: space ? space.cwd : "", sessions: {}, messages: [], ...(space ? { space: space.id } : {}) };
   let out;
   try {
-    if (!p) throw new Error("Unknown AI: " + s.provider);
-    let msgs = withMemory([{ role: "user", content: s.prompt, name: "" }], space ? space.memoryTags : []);
+    if (!p) throw new Error("Unknown AI: " + provider);
+    const earlier = history ? chat.messages.filter((m) => (m.role === "user" || m.role === "assistant") && !m.error)
+      .map((m) => ({ role: m.role, content: String(m.content), name: m.role === "assistant" ? (loadProviders()[m.provider] || {}).name || "" : "" })) : [];
+    let msgs = withMemory([...earlier, { role: "user", content: prompt, name: "" }], space ? space.memoryTags : []);
     if (space && space.instructions) msgs = withInstructions(msgs, space);
-    out = keepTasks(p, keepMemories(p, await ask(p, s.model, msgs, { cwd: resolveFolder(space ? space.cwd : ""), access: (space && space.access) || "standard" })));
+    out = keepTasks(p, keepMemories(p, await ask(p, model, msgs, { cwd: resolveFolder(chat.cwd), access: (space && space.access) || chat.access || "standard" })));
   } catch (e) { out = { ok: false, ms: 0, error: e.message }; }
-  logUsage({ t: Date.now(), provider: s.provider, model: s.model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
-  const id = "sch-" + s.id;
-  const chat = getChat(id) || { id, title: s.name, at: 0, cwd: "", sessions: {}, messages: [], ...(s.space ? { space: s.space } : {}) };
-  chat.messages.push({ role: "note", content: `Scheduled: ${s.name}` }, { role: "user", content: s.prompt },
-    { role: "assistant", provider: s.provider, model: s.model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}) });
+  logUsage({ t: Date.now(), provider, model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+  chat.messages.push(...(note ? [{ role: "note", content: note }] : []), { role: "user", content: prompt },
+    { role: "assistant", provider, model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}) });
   chat.at = Date.now(); chat.unread = true;
   saveChat(chat);
+  return { out, chat };
+}
+async function runScheduleNow(s) {
+  const { out } = await answerInChat({ chatId: "sch-" + s.id, title: s.name, provider: s.provider, model: s.model, spaceId: s.space, prompt: s.prompt, note: `Scheduled: ${s.name}` });
   // ponytail: whole-file rewrite of a small JSON list; move to SQLite if schedules ever run in parallel often.
   saveSchedules(loadSchedules().map((x) => (x.id === s.id ? { ...x, lastRun: Date.now(), lastError: out.ok ? "" : out.error } : x)));
-  return { ok: out.ok, chat: id, error: out.ok ? "" : out.error };
+  return { ok: out.ok, chat: "sch-" + s.id, error: out.ok ? "" : out.error };
 }
 setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSchedule(s).catch((e) => console.error("Schedule " + s.name + ": " + e.message)); }, 30000).unref();
 
