@@ -30,7 +30,9 @@ Everything the app does, in detail. For what each AI can and can't do through it
   to check my calendar" or "/edithos …": Claude sends the prompt, the context from its conversation, and optionally a
   Space, to the running EdithOS. EdithOS answers with that AI, its Spaces and shared memory; the answer comes back
   to Claude and also lands in an EdithOS chat (marked unread, with a `#chat=` link) where you can go on. Pass the
-  `chat_id` back to follow up in the same chat. EdithOS must be running. Set it up in Claude Desktop with
+  `chat_id` back to follow up in the same chat. A long task (a video render, a big review) comes back after about
+  50 seconds as still running and goes on in EdithOS; `get_edithos_result` fetches it later. Auto weighs each plan's
+  limits, like in the page. EdithOS must be running. Set it up in Claude Desktop with
   Settings > Developer > Edit Config, under `"mcpServers"`:
   ```json
   "edithos": { "command": "node", "args": ["C:\\path\\to\\EdithOS\\mcp\\edithos-server.js"] }

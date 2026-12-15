@@ -16,7 +16,7 @@
 - /diff: review a GitHub pull request or a folder's changes; fixes land on the Board.
 - Ctrl+K command palette.
 - Spaces work in Team.
-- Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat.
+- Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat. Long ones come back as running and are fetched later with `get_edithos_result`.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
