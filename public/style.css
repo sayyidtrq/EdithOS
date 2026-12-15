@@ -664,3 +664,6 @@ button.file-chip:hover { color: var(--ink); }
 .board-card:hover .del, .board-card .del:focus-visible { opacity: 1; }
 .board-col[data-col=done] .board-card .t { color: var(--ink-3); text-decoration: line-through; }
 .board-add { margin-top: 8px; }
+.pal-item { display: flex; align-items: center; gap: 10px; }
+.pal-item .pal-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pal-item .pal-s { font-size: 12px; flex: none; }
