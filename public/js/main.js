@@ -28,11 +28,22 @@
   if (autoRoute && !SIDE) for (const p of providers) if (p.installed) checkLimit(p);
   if (!SIDE) for (const p of providers) if (p.installed && p.canListModels) loadModels(p, true);
   loadSpaces();
-  if (!SIDE) { loadSchedules(); setInterval(loadSchedules, 60000); }
+  if (!SIDE) { loadSchedules(); setInterval(() => { loadSchedules(); syncChats(); }, 20000); }
   loadProjects();
   if (!SIDE) loadGoogle();
   seedTemplates();
   if (SIDE) { renderSideChats(); return showView("chat"); }
   if (store.get("sideOpen", false)) toggleSide(true);
   showView(store.get("view", "chat"));
+  openChatFromHash();
 })();
+// A link like http://localhost:4321/#chat=<id> (what Claude gets back from EdithOS) opens that chat.
+async function openChatFromHash() {
+  const m = /^#chat=([\w-]{1,40})$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname);
+  await pullChat(m[1]); // the newest copy: Claude may have just added to it
+  const c = chats.find((x) => x.id === m[1]);
+  if (c) { renderChatList(); showView("chat"); openChat(c); } else toast("That chat isn't here");
+}
+window.addEventListener("hashchange", openChatFromHash);

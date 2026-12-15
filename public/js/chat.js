@@ -308,6 +308,20 @@ async function pullChat(id) {
   return true;
 }
 
+// Chats the server wrote by itself (schedules, prompts from other apps like Claude Desktop): pull in what's new.
+let syncedAt = Date.now();
+async function syncChats() {
+  const r = await api("/api/chats/recent?since=" + syncedAt);
+  if (!r.ok || !r.chats.length) return;
+  syncedAt = Math.max(syncedAt, ...r.chats.map((c) => c.at));
+  for (const c of r.chats) {
+    const mine = chats.find((x) => x.id === c.id);
+    if (mine && (mine.at >= c.at || mine.pending)) continue; // saved by this page
+    if ((await pullChat(c.id)) && c.id.startsWith("relay-")) toast(`New answer in "${clipText(chats.find((x) => x.id === c.id).title, 40)}"`);
+  }
+  renderChatList(); if (chats.some((c) => c.id === activeChat.id)) renderChat();
+}
+
 // Another pane saved or deleted a chat: take its copy, unless this pane is answering in it.
 bus && (bus.onmessage = async ({ data: m }) => {
   if (m.type === "busy") { m.on ? busyElsewhere.add(m.id) : busyElsewhere.delete(m.id); renderChatList(); if (activeChat && activeChat.id === m.id) renderChat(); return; }
