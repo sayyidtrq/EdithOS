@@ -17,6 +17,8 @@ It runs only on your computer (127.0.0.1). There is no server to deploy and noth
 - **Spaces:** presets like Skripsi or IELTS: instructions on every prompt, memory tags, AI, model and folder.
 - **Schedules:** prompts that run by themselves at a set time, like a morning brief, each into its own chat.
 - **Board:** a kanban of things to do; the morning brief and any AI add cards with `[task: ...]`.
+- **Review a diff:** `/diff <PR link | branch>` attaches the diff with a review prompt; fixes land on the Board.
+- **Ctrl+K:** jump to any page, chat, Space, schedule or card.
 - **Team:** several AIs on one prompt, side by side, as a relay, or answered and then merged by a lead.
 - **Real sessions:** each chat keeps a session in every tool, and you can continue it in a terminal.
 - **Shared memory:** facts every AI can use, in SQLite, also as an MCP server for the CLIs themselves.

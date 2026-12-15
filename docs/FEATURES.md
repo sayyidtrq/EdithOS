@@ -19,6 +19,12 @@ Everything the app does, in detail. For what each AI can and can't do through it
 - **Board:** a kanban (To do, Doing, Done) in `data/app.db`. Add cards, drag them between columns, double-click
   to rename. An AI adds a card by ending its answer with `[task: ...]`. The Morning brief button makes a weekday
   07:00 Gemini schedule that reads Gmail, Calendar and Tasks (Google must be connected) and adds the day's tasks.
+- **Review a diff:** `/diff https://github.com/owner/repo/pull/12` gets the pull request's diff with `gh`;
+  `/diff main` gets what the chat's folder has that `main` doesn't; `/diff` alone gets the changes not committed
+  yet. The diff is attached and a review prompt filled in: send it to any AI, Auto or a team. Each fix it asks for
+  comes back as a `[task: ...]` card on the Board. Nothing is posted to GitHub.
+- **Command palette (Ctrl+K):** one search box over pages, AIs, chats, team chats, Spaces, schedules and open cards.
+- **Spaces in Team:** pick a Space in the team bar and its instructions and memory tags go to every AI on the team.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
   [public/templates.md](../public/templates.md). A template is a `## Name` line and a prompt, with `{{input}}` where your

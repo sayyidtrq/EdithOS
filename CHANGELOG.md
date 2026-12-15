@@ -13,9 +13,13 @@
 - Schedules: prompts that run by themselves at a set time, each answering into its own chat.
 - Board: a kanban of things to do, filled by you, by any AI's `[task: ...]` lines and by the morning brief.
 - Long answer times read as minutes, hours or days.
+- /diff: review a GitHub pull request or a folder's changes; fixes land on the Board.
+- Ctrl+K command palette.
+- Spaces work in Team.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
+- Long tasks that write files or stderr (like a video render) are no longer stopped as quiet after 5 minutes.
 
 ### Changes
 - Renamed to EdithOS. The PowerShell command is now `edith`.
