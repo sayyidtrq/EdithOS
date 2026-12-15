@@ -9,6 +9,7 @@ const COMMANDS = [
   { c: "/model", a: "name", d: "Pick a model for this AI", arg: true },
   { c: "/effort", a: "level", d: "How hard this AI thinks", arg: true },
   { c: "/folder", a: "path", d: "Set the folder this chat works in", arg: true },
+  { c: "/diff", a: "PR link or branch", d: "Review a pull request, or this folder's changes against a branch (empty: not committed yet)", arg: true },
   { c: "/new", d: "Start a new chat" },
   { c: "/side", d: "Open or close the side chat (Ctrl+\\)" },
   { c: "/team", a: "prompt", d: "Ask several AIs at once, in one page", arg: true },
@@ -152,6 +153,7 @@ function runCommand(cmd, arg) {
       return true;
     }
     case "/folder": if (arg) setFolder(activeChat, arg).then((e) => e && toast(e)); else openFolderDialog(); return true;
+    case "/diff": reviewDiff(arg.trim()); return true;
     case "/new": newChat(); return true;
     case "/side": if (SIDE) window.parent.postMessage({ type: "close-side" }, location.origin); else toggleSide(); return true;
     case "/team": case "/compare": showView("team"); $("#cmpInput").value = arg; if (arg) $("#cmpForm").requestSubmit(); else $("#cmpInput").focus(); return true;
@@ -213,3 +215,15 @@ $("#chatForm").onsubmit = (e) => {
   if (editing === activeChat) { stopEdit(); rerun(activeChat, byId[current], v); return; }
   sendChat(v);
 };
+
+// /diff: attach a pull request's diff (or this folder's) with a review prompt, ready to send to any AI or to Auto.
+async function reviewDiff(target) {
+  toast("Getting the diff…");
+  const r = await api("/api/diff?" + qs({ target, cwd: activeChat.cwd || "" }));
+  if (!r.ok) { toast(r.error || "Couldn't get the diff"); return; }
+  await chatAtt.add([new File([r.diff], r.name, { type: "text/plain" })]);
+  input.value = `Review ${r.title}. The diff is attached.
+Find bugs, security problems and missing tests, the most serious first, each with its file and line. Skip style nits.
+For each fix I should make, add one last line: [task: what to fix]`;
+  autoGrow(input); input.focus();
+}
