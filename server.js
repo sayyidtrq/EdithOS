@@ -809,6 +809,32 @@ async function answerInChat({ chatId, title, provider, model = "", spaceId = "",
   saveChat(chat);
   return { out, chat };
 }
+// ---------- relay: prompts from other apps ----------
+// Claude Desktop (or any MCP client) asks EdithOS through mcp/edithos-server.js. The answer comes back to that app
+// and also lands in an EdithOS chat, so the follow-up can go on in either place.
+const { pickRoute } = require("./public/js/route.js");
+async function relay(b) {
+  const prompt = cut(b.prompt, 50000).trim();
+  if (!prompt) throw httpErr(400, "Empty prompt.");
+  const from = cut(b.from, 40).replace(/[^\w .-]/g, "") || "another app";
+  const space = loadSpaces().find((x) => x.id === b.space || x.name.toLowerCase() === String(b.space || "").toLowerCase());
+  const all = Object.values(loadProviders()).map(publicInfo);
+  let ai = String(b.ai || "auto").toLowerCase();
+  if (ai === "auto" && space && space.provider && space.provider !== "auto") ai = space.provider;
+  // ponytail: Auto here goes by the prompt's keywords only; the plan limits live in the page. Pass the limits if it picks wrong.
+  const p = ai === "auto" ? (pickRoute(all, {}, prompt) || {}).p : all.find((x) => x.id === ai || x.name.toLowerCase() === ai);
+  if (!p || !p.installed) throw httpErr(400, `No installed AI called "${b.ai}". Use claude, chatgpt, gemini or auto.`);
+  const old = CHAT_ID.test(String(b.chat || "")) && getChat(b.chat);
+  const chatId = old ? old.id : "relay-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const context = cut(b.context, 50000).trim();
+  const { out } = await answerInChat({
+    chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id ? space.model : "",
+    spaceId: space ? space.id : "", prompt: context ? `${prompt}\n\n[Context from ${from}]\n${context}` : prompt,
+    note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old,
+  });
+  return { ok: out.ok, ai: p.name, chat: chatId, url: `http://localhost:${PORT}/#chat=${chatId}`, text: out.ok ? out.text : "", error: out.ok ? "" : out.error, tasks: out.tasks || [] };
+}
+
 async function runScheduleNow(s) {
   const { out } = await answerInChat({ chatId: "sch-" + s.id, title: s.name, provider: s.provider, model: s.model, spaceId: s.space, prompt: s.prompt, note: `Scheduled: ${s.name}` });
   // ponytail: whole-file rewrite of a small JSON list; move to SQLite if schedules ever run in parallel often.
@@ -1143,6 +1169,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "POST" && url.pathname === "/api/relay") {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      return send(res, 200, await relay(JSON.parse(await readBody(req) || "{}")));
+    }
+    if (req.method === "GET" && url.pathname === "/api/chats/recent") {
+      const since = Number(url.searchParams.get("since")) || 0;
+      return send(res, 200, { ok: true, chats: chatDb().prepare("SELECT id, at FROM chats WHERE at > ? ORDER BY at DESC LIMIT 50").all(since).map((r) => ({ ...r })) });
     }
     if (req.method === "GET" && url.pathname === "/api/diff") {
       const r = await getDiff(url.searchParams.get("target"), url.searchParams.get("cwd") || "");
