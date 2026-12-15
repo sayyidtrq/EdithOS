@@ -245,7 +245,8 @@ async function flushChats() {
     if (savedJson.get(c.id) === j) continue;
     savedJson.set(c.id, j);
     const r = await post("/api/chats/save", { chat: JSON.parse(j) });
-    if (r.ok) bus && bus.postMessage({ type: "saved", id: c.id });
+    if (r.stale) { if (await pullChat(c.id)) { renderChatList(); if (activeChat.id === c.id) renderChat(); } }
+    else if (r.ok) bus && bus.postMessage({ type: "saved", id: c.id });
     else { savedJson.delete(c.id); toast(r.error || "Couldn't save the chat"); }
   }
 }

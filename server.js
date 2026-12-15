@@ -1271,7 +1271,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method !== "POST" || !/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
       const body = JSON.parse(await readBody(req) || "{}");
-      if (url.pathname === "/api/chats/save") { saveChat(body.chat); return send(res, 200, { ok: true }); }
+      if (url.pathname === "/api/chats/save") {
+        // The server may have written this chat since the page last pulled it (a schedule, a prompt from Claude):
+        // an older copy from the page doesn't overwrite it; the page pulls the new one instead.
+        const had = body.chat && chatDb().prepare("SELECT at FROM chats WHERE id = ?").get(String(body.chat.id));
+        if (had && had.at > Number(body.chat.at)) return send(res, 200, { ok: true, stale: true });
+        saveChat(body.chat); return send(res, 200, { ok: true });
+      }
       if (url.pathname === "/api/chats/delete") { chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id)); return send(res, 200, { ok: true }); }
       if (url.pathname === "/api/chats/import") return send(res, 200, { ok: true, added: importChats(Array.isArray(body.chats) ? body.chats : []) });
       return send(res, 404, { error: "Not found" });
