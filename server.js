@@ -813,6 +813,29 @@ async function answerInChat({ chatId, title, provider, model = "", spaceId = "",
 // Claude Desktop (or any MCP client) asks EdithOS through mcp/edithos-server.js. The answer comes back to that app
 // and also lands in an EdithOS chat, so the follow-up can go on in either place.
 const { pickRoute } = require("./public/js/route.js");
+// Plan limits for Auto, kept 10 minutes (each check runs the tool's usage command).
+const limitMemo = {};
+async function limitsFor(p) {
+  const m = limitMemo[p.id];
+  if (m && Date.now() - m.at < 600000) return m.r;
+  const r = await planLimits(p);
+  limitMemo[p.id] = { at: Date.now(), r };
+  return r;
+}
+
+// Relay chats still being answered: chat id -> { ai, start }. A caller that stops waiting asks /api/relay/status.
+const relayRunning = new Map();
+const relayUrl = (id) => `http://localhost:${PORT}/#chat=${id}`;
+function relayStatus(id) {
+  const run = relayRunning.get(id);
+  if (run) return { ok: true, running: true, ai: run.ai, chat: id, url: relayUrl(id), secs: Math.round((Date.now() - run.start) / 1000) };
+  const chat = CHAT_ID.test(String(id || "")) && getChat(id);
+  const last = chat && chat.messages.filter((m) => m.role === "assistant").pop();
+  if (!last) throw httpErr(404, "No EdithOS chat with that id.");
+  const p = loadProviders()[last.provider];
+  return { ok: !last.error, running: false, ai: p ? p.name : last.provider, chat: id, url: relayUrl(id), text: last.error ? "" : last.content, error: last.error ? last.content : "", tasks: last.tasks || [] };
+}
+
 async function relay(b) {
   const prompt = cut(b.prompt, 50000).trim();
   if (!prompt) throw httpErr(400, "Empty prompt.");
@@ -821,18 +844,31 @@ async function relay(b) {
   const all = Object.values(loadProviders()).map(publicInfo);
   let ai = String(b.ai || "auto").toLowerCase();
   if (ai === "auto" && space && space.provider && space.provider !== "auto") ai = space.provider;
-  // ponytail: Auto here goes by the prompt's keywords only; the plan limits live in the page. Pass the limits if it picks wrong.
-  const p = ai === "auto" ? (pickRoute(all, {}, prompt) || {}).p : all.find((x) => x.id === ai || x.name.toLowerCase() === ai);
+  let p;
+  if (ai === "auto") {
+    const limits = {};
+    await Promise.all(all.filter((x) => x.installed && x.canShowLimits).map(async (x) => { const r = await limitsFor(loadProviders()[x.id]); if (r.ok) limits[x.id] = r; }));
+    p = (pickRoute(all, limits, prompt) || {}).p;
+  } else p = all.find((x) => x.id === ai || x.name.toLowerCase() === ai);
   if (!p || !p.installed) throw httpErr(400, `No installed AI called "${b.ai}". Use claude, chatgpt, gemini or auto.`);
+  // A chat still on its first answer isn't saved yet, so look at the running ones too.
+  if (relayRunning.has(String(b.chat || ""))) throw httpErr(409, "EdithOS is still answering in that chat. Check it with get_edithos_result first.");
   const old = CHAT_ID.test(String(b.chat || "")) && getChat(b.chat);
   const chatId = old ? old.id : "relay-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  if (relayRunning.has(chatId)) throw httpErr(409, "EdithOS is still answering in that chat. Check it with get_edithos_result first.");
   const context = cut(b.context, 50000).trim();
-  const { out } = await answerInChat({
+  relayRunning.set(chatId, { ai: p.name, start: Date.now() });
+  const job = answerInChat({
     chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id ? space.model : "",
     spaceId: space ? space.id : "", prompt: context ? `${prompt}\n\n[Context from ${from}]\n${context}` : prompt,
     note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old,
-  });
-  return { ok: out.ok, ai: p.name, chat: chatId, url: `http://localhost:${PORT}/#chat=${chatId}`, text: out.ok ? out.text : "", error: out.ok ? "" : out.error, tasks: out.tasks || [] };
+  }).catch((e) => console.error("Relay: " + e.message)).finally(() => relayRunning.delete(chatId));
+  // Wait this long for the answer (default 50 s, at most 10 min); past that, hand back "running" and keep going.
+  const wait = Math.min(Math.max(Number.isFinite(Number(b.wait)) ? Number(b.wait) : 50, 0), 600) * 1000;
+  let timer;
+  await Promise.race([job, new Promise((r) => { timer = setTimeout(r, wait); })]);
+  clearTimeout(timer);
+  return relayStatus(chatId);
 }
 
 async function runScheduleNow(s) {
@@ -1159,7 +1195,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/limits") {
       const p = provider();
       if (!p.usageCommand) return send(res, 200, { ok: false, error: `${p.name} has no usage command.` });
-      return send(res, 200, await planLimits(p));
+      const r = await planLimits(p); limitMemo[p.id] = { at: Date.now(), r };
+      return send(res, 200, r);
     }
     if (req.method === "GET" && url.pathname === "/api/skills") {
       const p = provider();
@@ -1170,6 +1207,7 @@ const server = http.createServer(async (req, res) => {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
     }
+    if (req.method === "GET" && url.pathname === "/api/relay/status") return send(res, 200, relayStatus(url.searchParams.get("chat")));
     if (req.method === "POST" && url.pathname === "/api/relay") {
       if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
       return send(res, 200, await relay(JSON.parse(await readBody(req) || "{}")));
