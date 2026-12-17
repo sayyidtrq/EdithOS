@@ -3,16 +3,27 @@
 "use strict";
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Math: KaTeX when the page has loaded it, else the TeX as code (tests run without it).
+const tex = (t, display) => typeof katex === "object"
+  ? katex.renderToString(t, { displayMode: display, throwOnError: false, strict: "ignore" })
+  : `<code class="math">${esc(t)}</code>`;
+
+
 // Small, safe Markdown renderer: HTML is escaped first.
 function md(src) {
   const blocks = [];
+  const keep = (html, mark = "\u0000") => { blocks.push(html); return `${mark}${blocks.length - 1}${mark}`; };
   let s = String(src).replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
-    return `\u0000${blocks.length - 1}\u0000`;
+    return keep(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
   });
+  // Inline code and math are set aside before escaping, so neither gets Markdown-formatted. \u0001 marks inline ones.
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`, "\u0001"))
+    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => keep(tex((a || b).trim(), true), "\u0001"))
+    .replace(/\\\((.+?)\\\)/g, (_, a) => keep(tex(a, false), "\u0001"))
+    // $x$ but not prices like "$5 and $10": no space just inside the $s, no digit or letter right after the closing one.
+    .replace(/(^|[^\\$\w])\$([^\s$](?:[^$\n]*?[^\s$\\])?)\$(?![\w$])/g, (_, pre, a) => pre + keep(tex(a, false), "\u0001"));
   s = esc(s);
   const inline = (t) => t
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
@@ -45,7 +56,7 @@ function md(src) {
     else { closeList(); para.push(line); }
   }
   flush(); closeList();
-  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
+  return out.join("").replace(/\u0001(\d+)\u0001/g, (_, i) => blocks[i]).replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
 }
 
 if (typeof module === "object") module.exports = { esc, md };

@@ -25,3 +25,10 @@ test("code blocks are not formatted", () => {
 test("lists and headings", () => {
   assert.strictEqual(md("# T\n- a\n- b\n1. c"), "<h1>T</h1><ul><li>a</li><li>b</li></ul><ol><li>c</li></ol>");
 });
+
+test("math is set aside; prices are not math", () => {
+  assert.strictEqual(md("so $a*b*c$ and **x**"), '<p>so <code class="math">a*b*c</code> and <strong>x</strong></p>');
+  assert.strictEqual(md("costs $5 and $10"), "<p>costs $5 and $10</p>");
+  assert.strictEqual(md("$$x<y$$ \\(z\\)"), '<p><code class="math">x&lt;y</code> <code class="math">z</code></p>');
+  assert.strictEqual(md("`$no$`"), "<p><code>$no$</code></p>");
+});
