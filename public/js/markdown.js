@@ -8,13 +8,16 @@ const tex = (t, display) => typeof katex === "object"
   ? katex.renderToString(t, { displayMode: display, throwOnError: false, strict: "ignore" })
   : `<code class="math">${esc(t)}</code>`;
 
+// HTML and SVG code blocks get a Preview button (artifact.js runs it in a sandboxed frame).
+const PREVIEW = /^(html|svg)$/i;
 
 // Small, safe Markdown renderer: HTML is escaped first.
 function md(src) {
   const blocks = [];
   const keep = (html, mark = "\u0000") => { blocks.push(html); return `${mark}${blocks.length - 1}${mark}`; };
   let s = String(src).replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    return keep(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    const pre = `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`;
+    return keep(PREVIEW.test(lang) ? `<div class="art" data-lang="${lang.toLowerCase()}"><div class="art-bar"><span>${lang.toLowerCase()}</span><button type="button" data-preview>Preview</button></div>${pre}</div>` : pre);
   });
   // Inline code and math are set aside before escaping, so neither gets Markdown-formatted. \u0001 marks inline ones.
   s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`, "\u0001"))

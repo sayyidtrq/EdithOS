@@ -32,3 +32,9 @@ test("math is set aside; prices are not math", () => {
   assert.strictEqual(md("$$x<y$$ \\(z\\)"), '<p><code class="math">x&lt;y</code> <code class="math">z</code></p>');
   assert.strictEqual(md("`$no$`"), "<p><code>$no$</code></p>");
 });
+
+test("html and svg blocks get a Preview button, escaped", () => {
+  const h = md("```html\n<script>alert(1)</script>\n```");
+  assert.match(h, /^<div class="art" data-lang="html">.*data-preview>Preview<\/button><\/div><pre><code>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/code><\/pre><\/div>$/);
+  assert.doesNotMatch(md("```js\nx\n```"), /data-preview/);
+});
