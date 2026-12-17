@@ -81,6 +81,10 @@ Everything the app does, in detail. For what each AI can and can't do through it
 - **Prompt history:** every prompt you sent, from every chat and team. Press Up in an empty message box to step
   back through them (Down goes forward), or Ctrl+R (or History) for a searchable list. Picking one puts it in the
   box, so you can reuse it in any chat.
+- **Math:** `$x$`, `$$...$$`, `\(...\)` and `\[...\]` in answers render with KaTeX (bundled, works offline).
+  Prices like "$5 and $10" stay text.
+- **Artifacts:** an HTML or SVG code block in an answer has a **Preview** button that runs it in a sandboxed frame under
+  the block. The frame can't reach EdithOS or post forms; it may load scripts, styles and fonts from https CDNs.
 - **Markdown prompts:** a prompt written in Markdown (`#` headings, `-` lists, `**bold**`, code) shows formatted
   once sent. While you write, Preview (Alt+P) shows it formatted above the box.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:

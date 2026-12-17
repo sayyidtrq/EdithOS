@@ -17,6 +17,26 @@
 - Ctrl+K command palette.
 - Spaces work in Team.
 - Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat. Long ones come back as running and are fetched later with `get_edithos_result`.
+- Math renders with KaTeX: `$x# Changelog
+
+## Unreleased
+
+### Features
+- Retry the last answer with any AI, or edit your last message; every answer to that turn stays as a version.
+- See which files an answer changed, with diffs, from a snapshot of the chat's folder before and after.
+- Markdown tables and dividers in answers render as real tables.
+- Pick a chat's folder, or a new project, with the system folder picker instead of pasting a path.
+- The ChatGPT and Gemini model menus come from the signed-in account and load when the app starts.
+- Auto: each message goes to the AI that fits the prompt and still has plan left.
+- Spaces: chat presets with instructions, memory tags, AI, model, folder, access and a starting message.
+- Schedules: prompts that run by themselves at a set time, each answering into its own chat.
+- Board: a kanban of things to do, filled by you, by any AI's `[task: ...]` lines and by the morning brief.
+- Long answer times read as minutes, hours or days.
+- /diff: review a GitHub pull request or a folder's changes; fixes land on the Board.
+- Ctrl+K command palette.
+- Spaces work in Team.
+- Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat. , `$...$`, `\(...\)`, `\[...\]`.
+- Artifacts: Preview on an HTML or SVG code block runs it in a sandboxed frame under the block.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
