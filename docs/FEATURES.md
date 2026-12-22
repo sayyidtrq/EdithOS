@@ -37,7 +37,11 @@ Everything the app does, in detail. For what each AI can and can't do through it
   ```json
   "edithos": { "command": "node", "args": ["C:\\path\\to\\EdithOS\\mcp\\edithos-server.js"] }
   ```
-  Claude Code: `claude mcp add edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"`. Another port:
+  Claude Code: `claude mcp add -s user edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"`;
+  Codex: `codex mcp add edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"`;
+  Antigravity: `agy mcp add edithos node "C:\path\to\EdithOS\mcp\edithos-server.js"`.
+  To move a project over, say "share this project's context to EdithOS" (or run the `handoff` prompt): it lands as a
+  chat in that project's folder, without asking any AI. Another port:
   set `EDITHOS_URL`. The ChatGPT and Gemini apps can't call a server on your computer; they need a public HTTPS one.
 - **Chat tools:** search every chat from the sidebar; rename, pin, export to Markdown or delete a chat from its
   menu (a delete can be undone for a few seconds); prompt templates in the message box (`/templates`), starting with a default set from
@@ -84,6 +88,11 @@ Everything the app does, in detail. For what each AI can and can't do through it
 - **Titles:** a new chat is named after what it's about, from your first prompt, by the AI you asked (a small, cheap
   model, set as `title` in `providers.json`). Rename it any time.
 - **Spaces in the sidebar:** click a Space to show its chats; **+** starts a new one in it, the pencil edits it.
+- **Verify loop:** give a Space a **Check command** (`node --test`, `npm run lint`). After an answer changes files,
+  EdithOS runs it in the chat's folder; if it fails, the output goes back to the same AI, up to 2 times. The answer
+  shows whether the check passed. The command runs with your own permissions, so only put in ones you trust.
+- **Chat list:** chats outside Spaces are grouped by folder. Each row shows its folder, the model that answered
+  last, when, and how many messages.
 - **Math:** `$x$`, `$$...$$`, `\(...\)` and `\[...\]` in answers render with KaTeX (bundled, works offline).
   Prices like "$5 and $10" stay text.
 - **Artifacts:** an HTML or SVG code block in an answer has a **Preview** button that runs it in a sandboxed frame under

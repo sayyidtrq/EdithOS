@@ -40,6 +40,9 @@
 - Chat titles are summed up from the first prompt by the AI that got it.
 - Each Space is a dropdown of its chats in the sidebar.
 - Claude Opus 5.6 and Sonnet 5.6 in the model menu.
+- Sidebar chats are grouped by folder, with the folder, model, time and message count on each row.
+- Hand a project's context to EdithOS from Claude Code, Codex or Antigravity (`share_context`).
+- Verify loop: a Space's check command runs after an AI changes files; failures go back to that AI.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
