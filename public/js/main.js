@@ -18,7 +18,7 @@
     byId[p.id] = p;
   }
   // Old saved short names now have versioned entries in the menu.
-  const renamed = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
+  const renamed = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6", haiku: "claude-haiku-5-5" };
   if (byId.claude && renamed[modelChoice.claude]) { modelChoice.claude = renamed[modelChoice.claude]; store.set("models", modelChoice); }
   await loadChats();
   chats = chats.filter((c) => c && Array.isArray(c.messages)).map((c) => ({ sessions: {}, cwd: "", ...c }));
