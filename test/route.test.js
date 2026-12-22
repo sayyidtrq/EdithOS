@@ -33,3 +33,18 @@ test("only installed AIs, and the lowest limit row counts", () => {
   assert.strictEqual(pickRoute(list, { claude: { rows: [{ percent: 90 }, { percent: 10 }] } }, "x").why, "10% of plan left");
   assert.strictEqual(pickRoute([], {}, "x"), null);
 });
+
+test("Jev's judgment replaces the keywords and sizes the model", () => {
+  const list = [
+    { id: "claude", installed: true, routeHints: "bug", routeTasks: ["thinking"], routeModels: { easy: "haiku", hard: "opus" } },
+    { id: "chatgpt", installed: true, routeTasks: ["code"] },
+  ];
+  const judged = (choice, noul) => ({ task: { choice }, hard: { noul } });
+  assert.strictEqual(pickRoute(list, {}, "fix this bug", judged("code", 0.9)).p.id, "chatgpt");
+  const r = pickRoute(list, {}, "x", judged("thinking", 0.9));
+  assert.deepStrictEqual([r.p.id, r.model], ["claude", "opus"]);
+  assert.match(r.why, /hard thinking task \(Jev\)/);
+  assert.strictEqual(pickRoute(list, {}, "x", judged("thinking", 0.1)).model, "haiku");
+  assert.strictEqual(pickRoute(list, {}, "x", judged("thinking", 0.5)).model, "");
+  assert.strictEqual(pickRoute(list, {}, "fix this bug").p.id, "claude");
+});

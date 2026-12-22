@@ -47,9 +47,9 @@ function loadProviders() {
 }
 
 function publicInfo(p) {
-  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints } = p;
+  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels } = p;
   return {
-    id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints,
+    id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels,
     efforts: p.effortArgs ? p.efforts || [] : [],
     access: Object.keys(p.access || {}),
     canLoadHistory: !!SESSION_HISTORY[p.sessionList],
@@ -882,11 +882,13 @@ async function relay(b) {
   const all = Object.values(loadProviders()).map(publicInfo);
   let ai = String(b.ai || "auto").toLowerCase();
   if (ai === "auto" && space && space.provider && space.provider !== "auto") ai = space.provider;
-  let p;
+  let p, routed = "";
   if (ai === "auto") {
     const limits = {};
     await Promise.all(all.filter((x) => x.installed && x.canShowLimits).map(async (x) => { const r = await limitsFor(loadProviders()[x.id]); if (r.ok) limits[x.id] = r; }));
-    p = (pickRoute(all, limits, prompt) || {}).p;
+    const judged = await jev.judge(prompt);
+    const route = pickRoute(all, limits, prompt, judged && judged.answers) || {};
+    p = route.p; routed = route.model || "";
   } else p = all.find((x) => x.id === ai || x.name.toLowerCase() === ai);
   if (!p || !p.installed) throw httpErr(400, `No installed AI called "${b.ai}". Use claude, chatgpt, gemini or auto.`);
   // A chat still on its first answer isn't saved yet, so look at the running ones too.
@@ -897,7 +899,7 @@ async function relay(b) {
   const context = cut(b.context, 50000).trim();
   relayRunning.set(chatId, { ai: p.name, start: Date.now() });
   const job = answerInChat({
-    chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id ? space.model : "",
+    chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id && space.model ? space.model : routed,
     spaceId: space ? space.id : "", prompt: context ? `${prompt}\n\n[Context from ${from}]\n${context}` : prompt,
     note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old, titling: old ? null : makeTitle(p.id, prompt), cwd: projectDir(b.cwd),
   }).catch((e) => console.error("Relay: " + e.message)).finally(() => relayRunning.delete(chatId));
@@ -921,6 +923,7 @@ setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSche
 const board = require("./board");
 const { TITLE_ASK, cleanTitle } = require("./title.js");
 const { verify, runCheck } = require("./verify.js");
+const jev = require("./jev.js");
 
 // If this answer changed files and its Space has a check command, check them and let the AI fix failures.
 async function checked(p, model, messages, first, opts, spaceId, dir, before) {
@@ -1259,6 +1262,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "POST" && url.pathname === "/api/judge") {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const r = await jev.judge(JSON.parse(await readBody(req) || "{}").prompt);
+      return send(res, 200, r ? { ok: true, answers: r.answers } : { ok: false });
     }
     if (req.method === "POST" && url.pathname === "/api/title") {
       if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });

@@ -714,9 +714,17 @@ async function autoTitle(chat, p, text) {
   if (SIDE) renderSideChats();
 }
 
+let judging = false; // waiting for Jev to judge an Auto message
 async function sendChat(text) {
   const chat = activeChat;
-  const route = autoRoute && !chat.pending && text.trim() ? pickRoute(providers, limitCache, text) : null;
+  let route = null;
+  if (autoRoute && !chat.pending && text.trim()) {
+    if (judging) { $("#chatInput").value = text; toast("Still picking an AI for your last message"); return; }
+    judging = true;
+    const judged = await post("/api/judge", { prompt: text }).catch(() => ({}));
+    judging = false;
+    route = pickRoute(providers, limitCache, text, judged.answers);
+  }
   const p = route ? route.p : byId[current];
   if (!p || chat.pending || !text.trim()) return;
   if (busyElsewhere.has(chat.id)) { toast(SIDE ? "This chat is answering in the main window" : "This chat is answering in the side chat"); return; }
@@ -730,12 +738,13 @@ async function sendChat(text) {
   const files = chatAtt.take();
   chat.messages.push(files.length ? { role: "user", content: text, files } : { role: "user", content: text });
   if (route) chat.messages.push({ role: "note", content: `Auto picked ${p.name}: ${route.why}` });
-  await runTurn(chat, p);
+  // Auto's model for this message, unless the chat already has its own for that AI (a Space's).
+  await runTurn(chat, p, route && !(chat.models || {})[p.id] ? route.model : "");
 }
 
 // p answers the chat's last message. Returns the answer it added, or null if you stopped it.
-async function runTurn(chat, p) {
-  const model = modelOf(p, chat), effort = effortOf(p);
+async function runTurn(chat, p, routed) {
+  const model = routed || modelOf(p, chat), effort = effortOf(p);
   const start = Date.now();
   chat.pending = { provider: p.id, model, effort, start, steps: [], byKey: new Map(), session: "", hidden: !!store.get("liveHidden", false), ctl: new AbortController() };
   saveChats(); renderChatList(); renderChat();
