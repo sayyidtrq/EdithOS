@@ -18,20 +18,44 @@ async function saveSpaces() {
   return true;
 }
 
+// Each Space is a dropdown of its chats. Which ones are open is remembered.
+const openSpaces = new Set(store.get("openSpaces", []));
+function toggleSpace(id, open = !openSpaces.has(id)) {
+  if (open) openSpaces.add(id); else openSpaces.delete(id);
+  store.set("openSpaces", [...openSpaces]);
+  renderSpaces();
+}
+
 function renderSpaces() {
   const ul = $("#spaceList"); if (!ul) return;
   ul.innerHTML = "";
   for (const s of spaces) {
+    const mine = chats.filter((c) => c.space === s.id), open = openSpaces.has(s.id);
     const li = document.createElement("li");
-    li.className = spaceOf(activeChat) === s ? "on" : "";
+    li.className = "space-row" + (open ? " open" : "");
     li.innerHTML = `<span class="space-dot">${esc(s.name[0] || "?")}</span><span class="t">${esc(s.name)}</span>`;
-    li.title = `New chat in ${s.name}`;
-    li.onclick = () => startSpace(s);
-    const ed = document.createElement("button"); ed.className = "del"; ed.innerHTML = icon("pencil");
-    ed.title = "Edit this Space"; ed.setAttribute("aria-label", `Edit ${s.name}`);
-    ed.onclick = (e) => { e.stopPropagation(); openSpaceDialog(s); };
-    li.appendChild(ed);
+    // A closed Space still says that one of its chats is answering or has a new answer.
+    if (!open && mine.some((c) => c.pending || busyElsewhere.has(c.id) || c.unread)) li.insertAdjacentHTML("beforeend", `<span class="unread" title="New in this Space"></span>`);
+    li.insertAdjacentHTML("beforeend", `<span class="chev">${icon("chevron")}</span>`);
+    li.title = `${open ? "Hide" : "Show"} the chats in ${s.name}`;
+    li.tabIndex = 0; li.setAttribute("aria-expanded", String(open));
+    li.onclick = () => toggleSpace(s.id);
+    li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleSpace(s.id); } };
+    const btn = (name, label, run) => {
+      const b = document.createElement("button"); b.className = "del"; b.innerHTML = icon(name);
+      b.title = label; b.setAttribute("aria-label", label);
+      b.onclick = (e) => { e.stopPropagation(); run(); };
+      li.appendChild(b);
+    };
+    btn("plus", `New chat in ${s.name}`, () => { toggleSpace(s.id, true); startSpace(s); });
+    btn("pencil", `Edit ${s.name}`, () => openSpaceDialog(s));
     ul.appendChild(li);
+    if (!open) continue;
+    const sub = document.createElement("ul"); sub.className = "space-chats";
+    for (const c of [...mine.filter((c) => c.pinned), ...mine.filter((c) => !c.pinned)]) sub.appendChild(chatItem(c));
+    if (!mine.length) sub.innerHTML = `<li class="empty">No chats yet</li>`;
+    const wrap = document.createElement("li"); wrap.className = "space-group"; wrap.appendChild(sub);
+    ul.appendChild(wrap);
   }
 }
 

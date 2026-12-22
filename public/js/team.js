@@ -87,7 +87,7 @@ $("#teamSpace").onchange = (e) => {
   const c = teamChat, s = spaces.find((x) => x.id === e.target.value);
   c.space = s ? s.id : undefined;
   if (s && !c.messages.length) { if (s.cwd) c.cwd = s.cwd; if (s.access) c.access = s.access; }
-  if (chats.includes(c)) saveChats();
+  if (chats.includes(c)) { saveChats(); renderChatList(); }
   renderTeamBar(); toast(s ? `Team in ${s.name}` : "No Space");
 };
 $("#teamAccess").onchange = (e) => {

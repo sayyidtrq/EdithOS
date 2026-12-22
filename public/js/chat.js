@@ -359,32 +359,37 @@ function openChat(c) {
   if (SIDE) { renderSideChats(); window.parent.postMessage({ type: "side-active", id: c.id }, location.origin); }
 }
 
+// One row of a sidebar chat list.
+function chatItem(c, snip) {
+  const li = document.createElement("li");
+  if (c === activeChat || c === teamChat) li.className = "on";
+  const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
+  if (c.team) li.insertAdjacentHTML("beforeend", `<span class="logo team-logo" title="Team">${icon("team")}</span>`);
+  else li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
+  li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}${snip ? `<span class="snip">${esc(snip)}</span>` : ""}</span>`);
+  if (snip) li.classList.add("hit");
+  if (c.pinned) li.insertAdjacentHTML("beforeend", `<span class="pin" title="Pinned">${icon("pin")}</span>`);
+  // Answering now (here or in the other pane), or answered while you were in another chat.
+  if (c.pending || busyElsewhere.has(c.id)) li.insertAdjacentHTML("beforeend", `<span class="light live" title="Answering" style="--pc:${esc((byId[(c.pending || {}).provider] || {}).color || "var(--accent)")}"></span>`);
+  else if (c.unread) li.insertAdjacentHTML("beforeend", `<span class="unread" title="New answer"></span>`);
+  const more = document.createElement("button");
+  more.className = "del"; more.title = "Rename, pin, export or delete"; more.setAttribute("aria-label", "Chat actions"); more.innerHTML = icon("more");
+  more.onclick = (e) => { e.stopPropagation(); chatMenu(more, c); };
+  li.appendChild(more);
+  li.onclick = () => (c.team ? openTeam(c) : (openChat(c), showView("chat")));
+  return li;
+}
+
+// Chats of a Space show under it (spaces.js); the rest, and every search hit, show under Chats.
 function renderChatList() {
   const ul = $("#chatList"); ul.innerHTML = "";
   let list = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
   const hits = new Map();
   if (chatQuery) list = list.filter((c) => { const h = chatMatch(c, chatQuery); if (h) hits.set(c, h); return !!h; });
+  else list = list.filter((c) => !spaceOf(c));
   if (chatQuery && !list.length) ul.innerHTML = `<li class="empty">No chats match</li>`;
-  for (const c of list) {
-    const li = document.createElement("li");
-    if (c === activeChat || c === teamChat) li.className = "on";
-    const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
-    if (c.team) li.insertAdjacentHTML("beforeend", `<span class="logo team-logo" title="Team">${icon("team")}</span>`);
-    else li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
-    const snip = hits.get(c) && hits.get(c).snippet;
-    li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}${snip ? `<span class="snip">${esc(snip)}</span>` : ""}</span>`);
-    if (snip) li.classList.add("hit");
-    if (c.pinned) li.insertAdjacentHTML("beforeend", `<span class="pin" title="Pinned">${icon("pin")}</span>`);
-    // Answering now (here or in the other pane), or answered while you were in another chat.
-    if (c.pending || busyElsewhere.has(c.id)) li.insertAdjacentHTML("beforeend", `<span class="light live" title="Answering" style="--pc:${esc((byId[(c.pending || {}).provider] || {}).color || "var(--accent)")}"></span>`);
-    else if (c.unread) li.insertAdjacentHTML("beforeend", `<span class="unread" title="New answer"></span>`);
-    const more = document.createElement("button");
-    more.className = "del"; more.title = "Rename, pin, export or delete"; more.setAttribute("aria-label", "Chat actions"); more.innerHTML = icon("more");
-    more.onclick = (e) => { e.stopPropagation(); chatMenu(more, c); };
-    li.appendChild(more);
-    li.onclick = () => (c.team ? openTeam(c) : (openChat(c), showView("chat")));
-    ul.appendChild(li);
-  }
+  for (const c of list) ul.appendChild(chatItem(c, hits.get(c) && hits.get(c).snippet));
+  renderSpaces();
 }
 
 function resumeCommand(p, id, cwd) {

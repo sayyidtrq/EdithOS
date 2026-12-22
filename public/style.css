@@ -653,7 +653,18 @@ button.file-chip:hover { color: var(--ink); }
 .change-more { padding: 6px 12px; border-top: 1px solid var(--line); }
 .side-row { display: flex; align-items: center; justify-content: space-between; }
 .icon-btn.sm { width: 24px; height: 24px; }
-.space-list { flex: none; max-height: 30vh; }
+/* Spaces and Chats scroll together, so a long list in one never squeezes the other. */
+.side-scroll { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; }
+.side-scroll > * { flex: none; }
+.side-scroll .chat-list { flex: none; overflow: visible; }
+.space-row .del { display: none !important; }
+.space-row:hover .del, .space-row:focus-within .del { display: grid !important; opacity: 1; }
+.space-row .chev { display: grid; color: var(--ink-3); transition: transform .15s var(--ease); }
+.space-row .chev .ico { width: 14px; height: 14px; }
+.space-row.open .chev { transform: rotate(90deg); }
+.chat-list li.space-group { display: block; height: auto; padding: 0; cursor: default; }
+.chat-list li.space-group:hover { background: none; }
+.space-chats { list-style: none; margin: 0 0 4px 17px; padding: 0 0 0 8px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .space-dot { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--raised); color: var(--ink-2); font-size: 11px; font-weight: 600; text-transform: uppercase; }
 .space-form label { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
 .space-form .pick-row { margin-top: 12px; }
