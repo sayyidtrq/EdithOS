@@ -359,15 +359,21 @@ function openChat(c) {
   if (SIDE) { renderSideChats(); window.parent.postMessage({ type: "side-active", id: c.id }, location.origin); }
 }
 
-// One row of a sidebar chat list.
+// Under a chat's title: who answered last, when, and how many messages.
+function chatMeta(c, lastAi) {
+  const p = lastAi && byId[lastAi.provider], n = c.messages.filter((m) => m.role === "user" || m.role === "assistant").length;
+  return [c.team ? "Team" : p && (lastAi.model ? modelLabel(p, lastAi.model) : p.name), c.at && ago(c.at), n && `${n} msg${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+}
+
+// One row of a sidebar chat list: title with its folder at the top right, details under it.
 function chatItem(c, snip) {
   const li = document.createElement("li");
   if (c === activeChat || c === teamChat) li.className = "on";
   const lastAi = [...c.messages].reverse().find((m) => m.role === "assistant");
   if (c.team) li.insertAdjacentHTML("beforeend", `<span class="logo team-logo" title="Team">${icon("team")}</span>`);
   else li.appendChild(logo(byId[(lastAi && lastAi.provider) || Object.keys(c.sessions || {})[0]] || byId[current]));
-  li.insertAdjacentHTML("beforeend", `<span class="t">${esc(c.title || "Untitled")}${snip ? `<span class="snip">${esc(snip)}</span>` : ""}</span>`);
-  if (snip) li.classList.add("hit");
+  li.classList.add("chat-item");
+  li.insertAdjacentHTML("beforeend", `<span class="body"><span class="top"><span class="t">${esc(c.title || "Untitled")}</span>${c.cwd ? `<span class="dir" title="${esc(c.cwd)}">${esc(baseName(c.cwd))}</span>` : ""}</span><span class="meta">${esc(chatMeta(c, lastAi))}</span>${snip ? `<span class="snip">${esc(snip)}</span>` : ""}</span>`);
   if (c.pinned) li.insertAdjacentHTML("beforeend", `<span class="pin" title="Pinned">${icon("pin")}</span>`);
   // Answering now (here or in the other pane), or answered while you were in another chat.
   if (c.pending || busyElsewhere.has(c.id)) li.insertAdjacentHTML("beforeend", `<span class="light live" title="Answering" style="--pc:${esc((byId[(c.pending || {}).provider] || {}).color || "var(--accent)")}"></span>`);
@@ -380,15 +386,37 @@ function chatItem(c, snip) {
   return li;
 }
 
+// Chats outside Spaces are grouped by the folder they work in. Which groups are closed is remembered.
+const closedGroups = new Set(store.get("closedGroups", []));
+function chatGroup(dir, list) {
+  const open = !closedGroups.has(dir), head = document.createElement("li");
+  head.className = "chat-group" + (open ? " open" : "");
+  head.innerHTML = `<span class="t">${esc(dir ? baseName(dir) : "No folder")}</span><span class="n">${list.length}</span><span class="chev">${icon("chevron")}</span>`;
+  if (dir) head.title = dir;
+  head.tabIndex = 0; head.setAttribute("aria-expanded", String(open));
+  const flip = () => { if (open) closedGroups.add(dir); else closedGroups.delete(dir); store.set("closedGroups", [...closedGroups]); renderChatList(); };
+  head.onclick = flip;
+  head.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+  return open ? [head, ...list.map((c) => chatItem(c))] : [head];
+}
+
 // Chats of a Space show under it (spaces.js); the rest, and every search hit, show under Chats.
 function renderChatList() {
   const ul = $("#chatList"); ul.innerHTML = "";
-  let list = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
-  const hits = new Map();
-  if (chatQuery) list = list.filter((c) => { const h = chatMatch(c, chatQuery); if (h) hits.set(c, h); return !!h; });
-  else list = list.filter((c) => !spaceOf(c));
-  if (chatQuery && !list.length) ul.innerHTML = `<li class="empty">No chats match</li>`;
-  for (const c of list) ul.appendChild(chatItem(c, hits.get(c) && hits.get(c).snippet));
+  const list = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
+  if (chatQuery) {
+    for (const c of list) { const h = chatMatch(c, chatQuery); if (h) ul.appendChild(chatItem(c, h.snippet)); }
+    if (!ul.children.length) ul.innerHTML = `<li class="empty">No chats match</li>`;
+    return renderSpaces();
+  }
+  const groups = new Map(); // folder -> chats, newest folder first
+  for (const c of list.filter((x) => !spaceOf(x))) {
+    if (c.pinned) { ul.appendChild(chatItem(c)); continue; }
+    if (!groups.has(c.cwd || "")) groups.set(c.cwd || "", []);
+    groups.get(c.cwd || "").push(c);
+  }
+  if (groups.size === 1 && groups.has("")) for (const c of groups.get("")) ul.appendChild(chatItem(c));
+  else for (const [dir, mine] of groups) ul.append(...chatGroup(dir, mine));
   renderSpaces();
 }
 
