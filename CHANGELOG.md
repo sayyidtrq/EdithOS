@@ -43,6 +43,7 @@
 - Sidebar chats are grouped by folder, with the folder, model, time and message count on each row.
 - Hand a project's context to EdithOS from Claude Code, Codex or Antigravity (`share_context`).
 - Verify loop: a Space's check command runs after an AI changes files; failures go back to that AI.
+- Auto can use Jev (TypeSafe) to judge the task and how hard it is, and picks the Claude model to match. Needs `TYPESAFE_API_KEY`.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.

@@ -93,6 +93,10 @@ Everything the app does, in detail. For what each AI can and can't do through it
   shows whether the check passed. The command runs with your own permissions, so only put in ones you trust.
 - **Chat list:** chats outside Spaces are grouped by folder. Each row shows its folder, the model that answered
   last, when, and how many messages.
+- **Auto with Jev:** set `TYPESAFE_API_KEY` and restart EdithOS. Auto then asks TypeSafe's Jev what kind of work the
+  prompt is (code, Google, thinking, chat) and whether it is hard, and code picks the AI (`routeTasks` in
+  `providers.json`) and Claude's model (`routeModels`: easy, mid, hard). A Space's model wins. Each Auto prompt is sent
+  to TypeSafe; without the key, or if the call fails, Auto uses the keywords as before.
 - **Math:** `$x$`, `$$...$$`, `\(...\)` and `\[...\]` in answers render with KaTeX (bundled, works offline).
   Prices like "$5 and $10" stay text.
 - **Artifacts:** an HTML or SVG code block in an answer has a **Preview** button that runs it in a sandboxed frame under
