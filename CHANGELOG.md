@@ -37,6 +37,9 @@
 - Spaces work in Team.
 - Ask EdithOS from Claude Desktop and the CLIs through `mcp/edithos-server.js`; answers also land in an EdithOS chat. , `$...$`, `\(...\)`, `\[...\]`.
 - Artifacts: Preview on an HTML or SVG code block runs it in a sandboxed frame under the block.
+- Chat titles are summed up from the first prompt by the AI that got it.
+- Each Space is a dropdown of its chats in the sidebar.
+- Claude Opus 5.6 and Sonnet 5.6 in the model menu.
 
 ### Fixes
 - A Space's model applies to its chat only, not to every chat with that AI.
