@@ -722,6 +722,7 @@ function cleanSpace(s) {
     id: /^[\w-]{1,40}$/.test(s.id || "") ? s.id : Math.random().toString(36).slice(2, 10),
     name: cut(s.name, 60).trim() || "Untitled", instructions: cut(s.instructions, 8000), template: cut(s.template, 8000),
     provider: cut(s.provider, 40), model: cut(s.model, 100), cwd: cut(s.cwd, 1000), access: ["edit", "full"].includes(s.access) ? s.access : "",
+    check: cut(s.check, 500).trim(),
     memoryTags: (Array.isArray(s.memoryTags) ? s.memoryTags : []).map((t) => cut(t, 30).trim()).filter(Boolean).slice(0, 8),
   };
 }
@@ -809,11 +810,13 @@ async function answerInChat({ chatId, title, provider, model = "", spaceId = "",
       .map((m) => ({ role: m.role, content: String(m.content), name: m.role === "assistant" ? (loadProviders()[m.provider] || {}).name || "" : "" })) : [];
     let msgs = withMemory([...earlier, { role: "user", content: prompt, name: "" }], space ? space.memoryTags : []);
     if (space && space.instructions) msgs = withInstructions(msgs, space);
-    out = keepTasks(p, keepMemories(p, await ask(p, model, msgs, { cwd: resolveFolder(chat.cwd), access: (space && space.access) || chat.access || "standard" })));
+    const dir = resolveFolder(chat.cwd), opts = { cwd: dir, access: (space && space.access) || chat.access || "standard" };
+    const before = space && space.check ? await snapshot(dir) : null;
+    out = keepTasks(p, keepMemories(p, await checked(p, model, msgs, await ask(p, model, msgs, opts), opts, spaceId, dir, before)));
   } catch (e) { out = { ok: false, ms: 0, error: e.message }; }
   logUsage({ t: Date.now(), provider, model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
   chat.messages.push(...(note ? [{ role: "note", content: note }] : []), { role: "user", content: prompt },
-    { role: "assistant", provider, model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}) });
+    { role: "assistant", provider, model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}), ...(out.check ? { check: out.check } : {}) });
   if (titling) chat.title = (await titling.catch(() => "")) || chat.title;
   chat.at = Date.now(); chat.unread = true;
   saveChat(chat);
@@ -917,6 +920,20 @@ setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSche
 // The board (board.js), in the same app.db as the chats. An answer's "[task: ...]" lines become cards.
 const board = require("./board");
 const { TITLE_ASK, cleanTitle } = require("./title.js");
+const { verify, runCheck } = require("./verify.js");
+
+// If this answer changed files and its Space has a check command, check them and let the AI fix failures.
+async function checked(p, model, messages, first, opts, spaceId, dir, before) {
+  const command = (loadSpaces().find((x) => x.id === spaceId) || {}).check;
+  if (!command || !first.ok || !(await changesSince(dir, before))) return first;
+  const fix = (prompt, soFar) => {
+    // A resumed session already has the chat, so it only needs the new message.
+    const resume = soFar.session && p.resumeArgs;
+    const ask_ = { role: "user", content: prompt, name: "" };
+    return ask(p, model, resume ? [ask_] : [...messages, { role: "assistant", content: soFar.text, name: p.name }, ask_], { ...opts, name: "", session: resume ? soFar.session : "" });
+  };
+  return verify({ first, command, check: () => runCheck(command, dir, { signal: opts.signal }), fix, onStep: opts.onStep });
+}
 let boardReady = false;
 const boardDb = () => { const d = chatDb(); if (!d) throw httpErr(500, "The board needs Node 22.5 or newer (built-in SQLite)."); if (!boardReady) { board.init(d); boardReady = true; } return d; };
 function keepTasks(p, out) {
@@ -1482,7 +1499,9 @@ const server = http.createServer(async (req, res) => {
       const ctl = new AbortController();
       res.on("close", () => { if (!res.writableFinished) ctl.abort(); });
       const write = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
-      let out = await ask(p, safeModel, clean, { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) });
+      const live = { ...opts, signal: ctl.signal, onStep: (s) => write({ type: "step", ...s }) };
+      let out = await ask(p, safeModel, clean, live);
+      if (kind === "chat") out = await checked(p, safeModel, clean, out, live, String(body.space || ""), dir, before);
       out.changes = await changesSince(dir, before);
       if (useMemory) out = keepMemories(p, out);
       out = keepTasks(p, out);

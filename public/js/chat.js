@@ -518,6 +518,7 @@ function messageEl(m, last = false) {
   const tools = document.createElement("div"); tools.className = "tools";
   const meta = [m.ms ? secs(m.ms) : "", m.tokens ? `${num(m.tokens.in + m.tokens.out)} tokens` : ""].filter(Boolean).join(" · ");
   tools.insertAdjacentHTML("beforeend", `<span class="mono">${esc(meta)}</span>`);
+  if (m.check) tools.insertAdjacentHTML("beforeend", `<span class="check ${m.check.ok ? "ok" : "bad"}" title="${esc(m.check.ok ? m.check.command : m.check.output || m.check.command)}">${m.check.ok ? "Check passed" : "Check still fails"}${m.check.fixes ? ` after ${m.check.fixes} fix${m.check.fixes > 1 ? "es" : ""}` : ""}</span>`);
   if (m.remembered) tools.insertAdjacentHTML("beforeend", `<span class="remembered" title="${esc(m.remembered.join("\n"))}">${icon("brain")}Saved to memory: ${esc(clipText(m.remembered.join("; "), 60))}</span>`);
   const cp = document.createElement("button"); cp.innerHTML = icon("copy") + "Copy";
   cp.onclick = () => copyText(m.content);
@@ -746,7 +747,7 @@ async function runTurn(chat, p) {
   if (chat === activeChat) renderLive();
   let ans = null;
   if (res.stopped) chat.messages.push({ role: "note", content: `You stopped ${p.name} after ${secs(Date.now() - start)}. Send again to retry` });
-  else chat.messages.push(ans = { role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.tasks ? { tasks: res.tasks } : {}), ...(res.denied ? { denied: res.denied } : {}), ...(res.changes ? { changes: res.changes } : {}) });
+  else chat.messages.push(ans = { role: "assistant", provider: p.id, model, effort, content: res.ok ? res.text || "(empty answer)" : res.error, error: !res.ok, ms: res.ms, tokens: res.usage || null, ...(res.remembered ? { remembered: res.remembered } : {}), ...(res.tasks ? { tasks: res.tasks } : {}), ...(res.check ? { check: res.check } : {}), ...(res.denied ? { denied: res.denied } : {}), ...(res.changes ? { changes: res.changes } : {}) });
   if (res.tasks) toast(`${p.name} added ${res.tasks.length === 1 ? "a card" : res.tasks.length + " cards"} to the board`);
   if (res.remembered) toast(`${p.name} saved ${res.remembered.length === 1 ? "a memory" : res.remembered.length + " memories"}`);
   if (res.ok && res.session && p.canResume) chat.sessions[p.id] = { id: res.session, seen: chat.messages.length, name: name || chat.sessions[p.id]?.name || "" };

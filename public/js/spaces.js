@@ -98,6 +98,7 @@ function openSpaceDialog(s = null) {
   $("#spaceTemplate").value = s ? s.template : "";
   $("#spaceTags").value = s ? s.memoryTags.join(", ") : "";
   $("#spaceFolder").value = s ? s.cwd : "";
+  $("#spaceCheck").value = s ? s.check || "" : "";
   const ai = $("#spaceAi"); ai.innerHTML = "";
   ai.add(new Option("AI: whichever is picked", ""));
   ai.add(new Option("Auto", "auto"));
@@ -128,6 +129,7 @@ $("#spaceForm").onsubmit = async (e) => {
   const folder = $("#spaceFolder").value.trim();
   if (folder) { const f = await api("/api/folder?path=" + encodeURIComponent(folder)); if (!f.ok) { $("#spaceErr").textContent = f.error; return; } }
   const s = {
+    check: $("#spaceCheck").value.trim(),
     id: editing_space ? editing_space.id : "", name, instructions: $("#spaceInstr").value.trim(), template: $("#spaceTemplate").value,
     provider: $("#spaceAi").value, model: $("#spaceModel").value, cwd: folder, access: $("#spaceAccess").value,
     memoryTags: $("#spaceTags").value.split(",").map((t) => t.trim()).filter(Boolean),

@@ -702,3 +702,7 @@ button.file-chip:hover { color: var(--ink); }
 .chat-group .chev { display: grid; margin-left: auto; margin-right: 4px; transition: transform .15s var(--ease); }
 .chat-group .chev .ico { width: 14px; height: 14px; }
 .chat-group.open .chev { transform: rotate(90deg); }
+
+.check { font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); cursor: help; }
+.check.ok { color: var(--accent-text); }
+.check.bad { color: #e5484d; border-color: currentColor; }
