@@ -6,13 +6,17 @@
 //
 // Claude Desktop: Settings > Developer > Edit Config, then add to "mcpServers":
 //   "edithos": { "command": "node", "args": ["C:\\path\\to\\EdithOS\\mcp\\edithos-server.js"] }
-// Claude Code: claude mcp add edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"
+// Claude Code: claude mcp add -s user edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"
+// Codex:       codex mcp add edithos -- node "C:\path\to\EdithOS\mcp\edithos-server.js"
+// Antigravity: agy mcp add edithos node "C:\path\to\EdithOS\mcp\edithos-server.js"
 "use strict";
 const http = require("http");
 const readline = require("readline");
 
 const BASE = new URL(process.env.EDITHOS_URL || "http://127.0.0.1:4321");
-const FROM = process.env.EDITHOS_FROM || "Claude";
+// Who is asking, by the app's own name for itself (set on initialize). EDITHOS_FROM overrides it.
+let from = process.env.EDITHOS_FROM || "another app";
+const appName = (n) => (/claude.?code/i.test(n) ? "Claude Code" : /claude/i.test(n) ? "Claude" : /codex/i.test(n) ? "Codex" : /antigravity|agy|gemini/i.test(n) ? "Antigravity" : n);
 
 // No time limit here on purpose: an answer can take minutes. EdithOS stops runs that go quiet or run too long.
 function call(method, path, body) {
@@ -39,7 +43,19 @@ const TOOLS = [
       space: { type: "string", description: "Name of an EdithOS Space to run it in (see list_spaces)" },
       chat_id: { type: "string", description: "An EdithOS chat to continue, from an earlier answer" },
       wait: { type: "number", description: "Seconds to wait for the answer before handing back a chat_id (default 50, 0 = don't wait, max 600)" },
+      folder: { type: "string", description: "Absolute path of the project folder this conversation is about; the EdithOS chat works there" },
     }, required: ["prompt"] },
+  },
+  {
+    name: "share_context",
+    description: "Save what this conversation knows about the user's project into EdithOS, without asking any AI, so they can go on there with any AI. Use it when they ask to hand over, send or share context to EdithOS. Write a self-contained brief: what the project is, what was decided and done, open problems, next steps, and the key files.",
+    inputSchema: { type: "object", properties: {
+      context: { type: "string", description: "The brief, in Markdown" },
+      title: { type: "string", description: "3 to 6 words naming the work" },
+      folder: { type: "string", description: "Absolute path of the project folder" },
+      space: { type: "string", description: "Name of an EdithOS Space to put it in" },
+      chat_id: { type: "string", description: "Add to this EdithOS chat instead of a new one" },
+    }, required: ["context"] },
   },
   {
     name: "get_edithos_result",
@@ -59,9 +75,14 @@ const TOOLS = [
 async function run(name, a = {}) {
   switch (name) {
     case "ask_edithos": {
-      const r = await call("POST", "/api/relay", { prompt: a.prompt, ai: a.ai || "auto", context: a.context || "", space: a.space || "", chat: a.chat_id || "", from: FROM, ...(a.wait != null ? { wait: a.wait } : {}) });
+      const r = await call("POST", "/api/relay", { prompt: a.prompt, ai: a.ai || "auto", context: a.context || "", space: a.space || "", chat: a.chat_id || "", from, cwd: a.folder || process.cwd(), ...(a.wait != null ? { wait: a.wait } : {}) });
       if (r.ok === false && !r.chat) throw new Error(r.error || "EdithOS couldn't run it.");
       return result(r);
+    }
+    case "share_context": {
+      const r = await call("POST", "/api/relay", { save: true, context: a.context, title: a.title || "", space: a.space || "", chat: a.chat_id || "", from, cwd: a.folder || process.cwd() });
+      if (!r.ok) throw new Error(r.error);
+      return `Saved in EdithOS${r.folder ? ` (folder ${r.folder})` : ""}. chat_id: ${r.chat}, open: ${r.url}`;
     }
     case "get_edithos_result": {
       const until = Date.now() + Math.min(Math.max(Number(a.wait ?? 30), 0), 300) * 1000;
@@ -102,7 +123,8 @@ function result(r) {
 
 // A prompt the user can pick in the app (Claude Desktop's + menu, /mcp__edithos__ask in Claude Code).
 const PROMPTS = [{ name: "ask", description: "Hand this to EdithOS (pick the AI)", arguments: [
-  { name: "prompt", description: "What to ask", required: true }, { name: "ai", description: "auto, claude, chatgpt or gemini" }] }];
+  { name: "prompt", description: "What to ask", required: true }, { name: "ai", description: "auto, claude, chatgpt or gemini" }] },
+  { name: "handoff", description: "Hand this project's context over to EdithOS" }];
 
 const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n");
 const reply = (id, result) => send({ id, result });
@@ -114,12 +136,14 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const { id, method, params = {} } = msg;
   if (id === undefined) return; // notifications
   try {
+    if (method === "initialize" && !process.env.EDITHOS_FROM && params.clientInfo) from = appName(String(params.clientInfo.name || from));
     if (method === "initialize") return reply(id, { protocolVersion: params.protocolVersion || "2025-06-18", capabilities: { tools: {}, prompts: {} }, serverInfo: { name: "edithos", version: "1.0.0" } });
     if (method === "ping") return reply(id, {});
     if (method === "tools/list") return reply(id, { tools: TOOLS });
     if (method === "prompts/list") return reply(id, { prompts: PROMPTS });
     if (method === "prompts/get") {
       const a = params.arguments || {};
+      if (params.name === "handoff") return reply(id, { messages: [{ role: "user", content: { type: "text", text: "Use the share_context tool to hand this project over to EdithOS: a self-contained brief from our conversation and the project's files (what it is, decisions, what's done, open problems, next steps, key files), with the project folder." } }] });
       return reply(id, { messages: [{ role: "user", content: { type: "text", text: `Use the ask_edithos tool with ai "${a.ai || "auto"}" for this, and pass along what you know from our conversation as context: ${a.prompt || ""}` } }] });
     }
     if (method === "tools/call") {

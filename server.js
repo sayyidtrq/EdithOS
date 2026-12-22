@@ -798,10 +798,10 @@ async function makeTitle(providerId, prompt) {
 
 // One prompt answered into a chat the server keeps (made if new), marked unread for the page to pull in.
 // history: send the chat's earlier messages too (a follow-up); a schedule sends only its prompt.
-async function answerInChat({ chatId, title, provider, model = "", spaceId = "", prompt, note, history = false, titling }) {
+async function answerInChat({ chatId, title, provider, model = "", spaceId = "", prompt, note, history = false, titling, cwd = "" }) {
   const p = loadProviders()[provider];
   const space = loadSpaces().find((x) => x.id === spaceId);
-  const chat = getChat(chatId) || { id: chatId, title, at: 0, cwd: space ? space.cwd : "", sessions: {}, messages: [], ...(space ? { space: space.id } : {}) };
+  const chat = getChat(chatId) || { id: chatId, title, at: 0, cwd: cwd || (space ? space.cwd : ""), sessions: {}, messages: [], ...(space ? { space: space.id } : {}) };
   let out;
   try {
     if (!p) throw new Error("Unknown AI: " + provider);
@@ -846,6 +846,31 @@ function relayStatus(id) {
   return { ok: !last.error, running: false, ai: p ? p.name : last.provider, chat: id, url: relayUrl(id), text: last.error ? "" : last.content, error: last.error ? last.content : "", tasks: last.tasks || [] };
 }
 
+// The project folder another app works in, if it is one: not a system folder or the home folder itself.
+function projectDir(dir) {
+  const d = cut(dir, 1000).trim();
+  if (!d || !path.isAbsolute(d)) return "";
+  const full = path.resolve(d);
+  if (full === os.homedir() || full === path.parse(full).root || /[\\/]windows([\\/]|$)|program files/i.test(full)) return "";
+  try { return fs.statSync(full).isDirectory() ? full : ""; } catch { return ""; }
+}
+
+// Context another app hands over to keep, without asking any AI: it lands as a chat you can go on with.
+function handOver(b) {
+  const context = cut(b.context, 50000).trim();
+  if (!context) throw httpErr(400, "Empty context.");
+  const from = cut(b.from, 40).replace(/[^\w .-]/g, "") || "another app";
+  const space = loadSpaces().find((x) => x.id === b.space || x.name.toLowerCase() === String(b.space || "").toLowerCase());
+  const old = CHAT_ID.test(String(b.chat || "")) && getChat(b.chat);
+  const id = old ? old.id : "relay-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const cwd = projectDir(b.cwd) || (space ? space.cwd : "");
+  const chat = old || { id, title: cut(b.title, 60).trim() || `Context from ${from}`, at: 0, cwd, sessions: {}, messages: [], ...(space ? { space: space.id } : {}) };
+  chat.messages.push({ role: "note", content: `Context from ${from}` }, { role: "user", content: context });
+  chat.at = Date.now(); chat.unread = true;
+  saveChat(chat);
+  return { ok: true, chat: id, url: relayUrl(id), folder: chat.cwd };
+}
+
 async function relay(b) {
   const prompt = cut(b.prompt, 50000).trim();
   if (!prompt) throw httpErr(400, "Empty prompt.");
@@ -871,7 +896,7 @@ async function relay(b) {
   const job = answerInChat({
     chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id ? space.model : "",
     spaceId: space ? space.id : "", prompt: context ? `${prompt}\n\n[Context from ${from}]\n${context}` : prompt,
-    note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old, titling: old ? null : makeTitle(p.id, prompt),
+    note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old, titling: old ? null : makeTitle(p.id, prompt), cwd: projectDir(b.cwd),
   }).catch((e) => console.error("Relay: " + e.message)).finally(() => relayRunning.delete(chatId));
   // Wait this long for the answer (default 50 s, at most 10 min); past that, hand back "running" and keep going.
   const wait = Math.min(Math.max(Number.isFinite(Number(b.wait)) ? Number(b.wait) : 50, 0), 600) * 1000;
@@ -1226,7 +1251,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/relay/status") return send(res, 200, relayStatus(url.searchParams.get("chat")));
     if (req.method === "POST" && url.pathname === "/api/relay") {
       if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
-      return send(res, 200, await relay(JSON.parse(await readBody(req) || "{}")));
+      const b = JSON.parse(await readBody(req) || "{}");
+      return send(res, 200, b.save ? handOver(b) : await relay(b));
     }
     if (req.method === "GET" && url.pathname === "/api/chats/recent") {
       const since = Number(url.searchParams.get("since")) || 0;
