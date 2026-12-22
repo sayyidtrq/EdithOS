@@ -30,6 +30,7 @@
         "-n",
         "{name}"
       ],
+      "title": {"model":"claude-haiku-5-5","args":["--no-session-persistence","--tools","","--strict-mcp-config","--setting-sources","","--disable-slash-commands","--system-prompt","You write short chat titles. Reply with the title only."]},
       "modelArgs": [
         "--model",
         "{model}"
@@ -150,6 +151,7 @@
         "--skip-git-repo-check",
         "--json"
       ],
+      "title": {"model":"gpt-6-luna","args":["--ephemeral","-c","model_reasoning_effort=low"]},
       "modelArgs": [
         "-m",
         "{model}"
@@ -242,6 +244,7 @@
         "--conversation",
         "{session}"
       ],
+      "title": {"model":"gemini-4-carbon-medium","args":[]},
       "modelArgs": [
         "--model",
         "{model}"

@@ -414,7 +414,7 @@ function buildPrompt(messages, { maxChars = Infinity, resumed = false } = {}) {
   return earlier.length ? make(cut) : last;
 }
 
-async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", access = "standard", mcpAllow = [], mcpOff = [], onStep, signal } = {}) {
+async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name = "", effort = "", access = "standard", mcpAllow = [], mcpOff = [], extraArgs = [], onStep, signal } = {}) {
   const resumed = !!(session && p.resumeArgs);
   const viaArg = p.promptVia !== "stdin";
   const prompt = buildPrompt(messages, { maxChars: viaArg ? MAX_ARG_PROMPT : Infinity, resumed });
@@ -427,7 +427,7 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   const useEffort = effort && p.effortArgs && (p.efforts || []).includes(effort);
   // Access: "standard" (the tool's own permission rules), "edit" (may change files) or "full" (no permission checks).
   const accessArgs = (p.access && (p.access[access] || p.access.standard)) || [];
-  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : []), ...accessArgs];
+  const args = [...base.map(fill), ...(model ? p.modelArgs.map(fill) : []), ...(useEffort ? p.effortArgs.map(fill) : []), ...accessArgs, ...extraArgs];
   // Connectors this chat allows (they'd ask first, which is a refusal here) or turns off.
   const allow = mcpIds(mcpAllow), off = mcpIds(mcpOff);
   if (p.mcp && p.mcp.allowArgs && allow.length) args.push(...p.mcp.allowArgs.map((a) => a.replace("{tools}", () => allow.map((id) => `mcp__${id}`).join(","))));
@@ -787,9 +787,18 @@ async function runSchedule(s) {
   schedRunning.add(s.id);
   try { return await runScheduleNow(s); } finally { schedRunning.delete(s.id); }
 }
+// A short title for a chat, from the AI that got its first prompt, with that AI's cheap "title" model.
+// "" when it can't (no model set, limit used up): the chat keeps the start of the prompt.
+async function makeTitle(providerId, prompt) {
+  const p = loadProviders()[providerId], text = cut(prompt, 2000).trim();
+  if (!p || !p.title || !text) return "";
+  const out = await ask(p, p.title.model, [{ role: "user", content: TITLE_ASK + text, name: "" }], { extraArgs: p.title.args || [] });
+  return out.ok ? cleanTitle(out.text) : "";
+}
+
 // One prompt answered into a chat the server keeps (made if new), marked unread for the page to pull in.
 // history: send the chat's earlier messages too (a follow-up); a schedule sends only its prompt.
-async function answerInChat({ chatId, title, provider, model = "", spaceId = "", prompt, note, history = false }) {
+async function answerInChat({ chatId, title, provider, model = "", spaceId = "", prompt, note, history = false, titling }) {
   const p = loadProviders()[provider];
   const space = loadSpaces().find((x) => x.id === spaceId);
   const chat = getChat(chatId) || { id: chatId, title, at: 0, cwd: space ? space.cwd : "", sessions: {}, messages: [], ...(space ? { space: space.id } : {}) };
@@ -805,6 +814,7 @@ async function answerInChat({ chatId, title, provider, model = "", spaceId = "",
   logUsage({ t: Date.now(), provider, model, effort: "", kind: "chat", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
   chat.messages.push(...(note ? [{ role: "note", content: note }] : []), { role: "user", content: prompt },
     { role: "assistant", provider, model, effort: "", content: out.ok ? out.text || "(empty answer)" : out.error, error: !out.ok, ms: out.ms, tokens: out.usage || null, ...(out.remembered ? { remembered: out.remembered } : {}), ...(out.tasks ? { tasks: out.tasks } : {}) });
+  if (titling) chat.title = (await titling.catch(() => "")) || chat.title;
   chat.at = Date.now(); chat.unread = true;
   saveChat(chat);
   return { out, chat };
@@ -861,7 +871,7 @@ async function relay(b) {
   const job = answerInChat({
     chatId, title: `${prompt.replace(/\s+/g, " ").slice(0, 60)}`, provider: p.id, model: space && space.provider === p.id ? space.model : "",
     spaceId: space ? space.id : "", prompt: context ? `${prompt}\n\n[Context from ${from}]\n${context}` : prompt,
-    note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old,
+    note: `From ${from}${space ? ` in ${space.name}` : ""}`, history: !!old, titling: old ? null : makeTitle(p.id, prompt),
   }).catch((e) => console.error("Relay: " + e.message)).finally(() => relayRunning.delete(chatId));
   // Wait this long for the answer (default 50 s, at most 10 min); past that, hand back "running" and keep going.
   const wait = Math.min(Math.max(Number.isFinite(Number(b.wait)) ? Number(b.wait) : 50, 0), 600) * 1000;
@@ -881,6 +891,7 @@ setInterval(() => { for (const s of loadSchedules()) if (sched.isDue(s)) runSche
 
 // The board (board.js), in the same app.db as the chats. An answer's "[task: ...]" lines become cards.
 const board = require("./board");
+const { TITLE_ASK, cleanTitle } = require("./title.js");
 let boardReady = false;
 const boardDb = () => { const d = chatDb(); if (!d) throw httpErr(500, "The board needs Node 22.5 or newer (built-in SQLite)."); if (!boardReady) { board.init(d); boardReady = true; } return d; };
 function keepTasks(p, out) {
@@ -1206,6 +1217,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tools") {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
+    }
+    if (req.method === "POST" && url.pathname === "/api/title") {
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const b = JSON.parse(await readBody(req) || "{}");
+      return send(res, 200, { ok: true, title: await makeTitle(String(b.provider || ""), b.prompt) });
     }
     if (req.method === "GET" && url.pathname === "/api/relay/status") return send(res, 200, relayStatus(url.searchParams.get("chat")));
     if (req.method === "POST" && url.pathname === "/api/relay") {

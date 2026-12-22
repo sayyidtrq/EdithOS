@@ -670,6 +670,16 @@ async function askInChat(chat, p, model, effort) {
   return { res, name };
 }
 
+// Like Claude: the start of the prompt first, then a summed-up title when it arrives (unless you renamed it meanwhile).
+async function autoTitle(chat, p, text) {
+  const first = chat.title;
+  const r = await post("/api/title", { provider: p.id, prompt: text });
+  if (!r.title || chat.title !== first || !chats.includes(chat)) return;
+  chat.title = r.title;
+  saveChats(); renderChatList();
+  if (SIDE) renderSideChats();
+}
+
 async function sendChat(text) {
   const chat = activeChat;
   const route = autoRoute && !chat.pending && text.trim() ? pickRoute(providers, limitCache, text) : null;
@@ -677,7 +687,9 @@ async function sendChat(text) {
   if (!p || chat.pending || !text.trim()) return;
   if (busyElsewhere.has(chat.id)) { toast(SIDE ? "This chat is answering in the main window" : "This chat is answering in the side chat"); return; }
   if (!chats.includes(chat)) {
+    const untitled = !chat.title;
     chat.title = chat.title || text.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(chat);
+    if (untitled) autoTitle(chat, p, text);
     if (SIDE) { store.set("activeChat", chat.id); renderSideChats(); window.parent.postMessage({ type: "side-active", id: chat.id }, location.origin); }
   }
   logPrompt(text, chat.title);

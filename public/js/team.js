@@ -263,7 +263,11 @@ async function sendTeam(prompt) {
   const order = mode === "relay" ? relayOrder(list) : list;
   const round = c.messages.filter((m) => m.role === "user").length + 1;
   const hist = teamHistory(c);
-  if (!chats.includes(c)) { c.title = c.title || prompt.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(c); }
+  if (!chats.includes(c)) {
+    const untitled = !c.title;
+    c.title = c.title || prompt.trim().replace(/\s+/g, " ").slice(0, 60); chats.unshift(c);
+    if (untitled) autoTitle(c, lead, prompt);
+  }
   logPrompt(prompt, c.title);
   const files = teamAtt.take();
   c.messages.push({ role: "user", content: prompt, ...(files.length ? { files } : {}), round, mode, lead: mode === "parallel" ? undefined : lead.id, steps: mode === "relay" ? order.length : undefined });
