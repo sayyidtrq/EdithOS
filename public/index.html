@@ -96,27 +96,26 @@
   <!-- TEAM -->
   <section id="view-team" class="view">
     <header class="team-head">
-      <div class="team-title">
-        <h1 id="teamTitle">Team</h1>
-        <p>Several AIs on one prompt, in one page. Follow-ups go to the whole team</p>
-      </div>
+      <h1 id="teamTitle">Team</h1>
+      <span id="teamMeta" class="muted"></span>
       <span class="grow"></span>
-      <select id="teamSpace" class="select" aria-label="Space" title="A Space's instructions and memory tags go to every AI on the team"></select>
-      <select id="teamAccess" class="select" aria-label="What the AIs may do"></select>
-      <button id="teamMemBtn" class="icon-btn toggle" data-icon="brain" aria-label="Shared memory"></button>
-      <button id="teamFolder" class="chip" title="Folder the team works in"></button>
       <button id="teamMenuBtn" class="icon-btn" data-icon="more" title="Rename, pin, export or delete" aria-label="Team actions"></button>
       <button id="teamNew" class="btn" data-icon="plus">New team</button>
     </header>
     <div class="team-setup">
       <div id="teamMode" class="seg" role="radiogroup" aria-label="How the team works">
-        <button data-mode="parallel" role="radio" data-icon="columns" title="Side by side: each AI answers on its own" aria-label="Side by side"></button>
-        <button data-mode="relay" role="radio" data-icon="relay" title="Relay: each next AI improves the answer" aria-label="Relay"></button>
-        <button data-mode="review" role="radio" data-icon="merge" title="Answer, then merge: the lead combines the answers" aria-label="Answer, then merge"></button>
-        <button data-mode="orchestrate" role="radio" data-icon="orchestrate" title="Orchestrate: one AI plans and checks, the others do the work" aria-label="Orchestrate"></button>
+        <button data-mode="parallel" role="radio" data-icon="columns">Side by side</button>
+        <button data-mode="relay" role="radio" data-icon="relay">Relay</button>
+        <button data-mode="review" role="radio" data-icon="merge">Merge</button>
+        <button data-mode="orchestrate" role="radio" data-icon="orchestrate">Orchestrate</button>
       </div>
       <div id="teamLeadWrap" class="lead"><span id="teamLeadLabel">Merged by</span><div id="teamLead" class="seg sm lead-pick" role="radiogroup" aria-labelledby="teamLeadLabel"></div></div>
-      <span id="teamHelp" class="muted team-help"></span>
+      <div class="team-opts">
+        <button id="teamFolder" class="chip" title="Folder the team works in"></button>
+        <select id="teamAccess" class="select sm" aria-label="What the AIs may do"></select>
+        <select id="teamSpace" class="select sm" aria-label="Space" title="A Space's instructions and memory tags go to every AI on the team"></select>
+        <button id="teamMemBtn" class="icon-btn toggle" data-icon="brain" aria-label="Shared memory"></button>
+      </div>
     </div>
     <div id="cmpPick" class="cmp-pick"></div>
     <div id="orchSetup" class="orch-setup" hidden></div>

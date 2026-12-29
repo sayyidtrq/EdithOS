@@ -13,9 +13,9 @@
 
 const cmpOn = store.get("compareOn", {});
 const TEAM_MODES = {
-  parallel: { label: "Side by side", help: "Each AI answers on its own" },
-  relay: { label: "Relay", lead: "Finished by", help: "The first answers, each next one improves it, the lead writes the final answer" },
-  review: { label: "Answer, then merge", lead: "Merged by", help: "Each AI answers, then the lead compares the answers and writes one" },
+  parallel: { label: "Side by side", help: "Each AI answers on its own", empty: "Compare answers" },
+  relay: { label: "Relay", lead: "Finished by", help: "Each AI improves the answer before it", empty: "Pass one answer down the line" },
+  review: { label: "Merge", lead: "Merged by", help: "Everyone answers, one AI combines the best parts", empty: "Get one answer from all of them" },
   orchestrate: { label: "Orchestrate", help: "One AI plans and checks, the others do the work" },
 };
 let teamMode = store.get("teamMode", "parallel");
@@ -59,20 +59,22 @@ function renderTeamSetup() {
   segPick(pick, "lead", leadOf(list)?.id, (v) => { teamLead = v; store.set("teamLead", v); renderTeamSetup(); });
   $("#teamLeadWrap").hidden = !mode.lead || list.length < 2;
   $("#teamLeadLabel").textContent = mode.lead || "";
-  const order = teamMode === "relay" && list.length > 1 ? ` · Order: ${relayOrder(list).map((p) => p.name).join(" → ")}` : "";
-  $("#teamHelp").textContent = `${mode.label}: ${mode.help}${order}`;
+  for (const b of $$("#teamMode button")) b.title = TEAM_MODES[b.dataset.mode].help;
+  $("#teamLeadWrap").title = teamMode === "relay" ? relayOrder(list).map((p) => p.name).join(" → ") : "";
   // A run shows itself in the thread; setup is for starting one.
   const run = !!(teamChat && teamChat.run), orch = teamMode === "orchestrate";
   $("#view-team .team-setup").hidden = run; $("#cmpForm").hidden = run;
-  $("#cmpPick").hidden = run || orch; $("#orchSetup").hidden = run || !orch;
+  $("#cmpPick").hidden = run || orch; $("#orchSetup").hidden = run || !orch; $("#teamThread").hidden = !run && orch;
   $("#cmpInput").placeholder = orch ? "What do you want made?" : "Ask the team";
   if (orch && !run) renderOrchSetup();
+  else for (const el of $$(".team-opts .need")) el.classList.remove("need");
 }
 const relayOrder = (list) => { const lead = leadOf(list); return [...list.filter((p) => p !== lead), lead]; };
 
 function renderTeamBar() {
   const c = teamChat;
-  $("#teamTitle").textContent = c.title || "Team";
+  $("#teamTitle").textContent = c.title || "Team"; $("#teamTitle").title = c.title || "";
+  $("#teamMeta").textContent = c.run ? [baseName(c.cwd), ACCESS[c.access || "standard"].label].join(" · ") : "";
   const b = $("#teamFolder");
   b.innerHTML = icon("folder") + `<span>${esc(folderName(c.cwd))}</span>`;
   b.title = c.cwd ? `The team works in ${c.cwd}` : "The team works in an empty temp folder";
@@ -87,7 +89,6 @@ function renderTeamBar() {
   sel.title = ACCESS[c.access || "standard"].help;
   sel.classList.toggle("warn", c.access === "full");
   renderMemBtn($("#teamMemBtn"), c);
-  for (const el of [sp, sel, b, $("#teamMemBtn")]) el.disabled = !!c.run; // a run keeps what it started with
   const busy = !!c.pending;
   $("#cmpSend").hidden = busy; $("#teamStop").hidden = !busy;
 }
@@ -187,7 +188,8 @@ function renderTeam() {
   const c = teamChat;
   if (c.run) return renderOrch(box);
   if (!c.messages.length && !c.pending) {
-    box.innerHTML = teamMode === "orchestrate" ? `<div class="team-empty"><h2>Give the team a goal</h2><p>The brain asks what's missing, writes a brief and a plan for you to approve, then the workers build it in your folder and the brain checks every result. Pick a project folder and let the AIs edit files first</p></div>` : `<div class="team-empty"><h2>Put a team on one prompt</h2><p>Pick the AIs above and how they work together. Side by side shows each answer, Relay passes one answer down the line to improve it, and Answer, then merge has the lead combine the best parts</p></div>`;
+    const m = TEAM_MODES[teamMode];
+    box.innerHTML = m.empty ? `<div class="team-empty"><h2>${m.empty}</h2><p>${m.help}</p></div>` : "";
     return;
   }
   const rounds = new Map(); // round -> {user, answers[], merge, steps}
