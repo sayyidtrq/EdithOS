@@ -706,3 +706,63 @@ button.file-chip:hover { color: var(--ink); }
 .check { font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); cursor: help; }
 .check.ok { color: var(--accent-text); }
 .check.bad { color: #e5484d; border-color: currentColor; }
+
+/* Orchestrate */
+#view-team [hidden] { display: none !important; }
+.orch-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 32px 16px; max-height: 45vh; overflow-y: auto; flex: none; }
+.orch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.orch-role { display: inline-flex; align-items: center; gap: 6px; width: 84px; font-size: 13px; color: var(--ink-2); }
+.orch-row.brain .orch-role { color: var(--ink); font-weight: 500; }
+.orch-pick { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.orch-row > .input { width: 260px; height: 32px; }
+.orch-tool { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.orch-tool input { accent-color: var(--accent); margin: 0; }
+.orch-note { font-size: 12px; }
+.orch { max-width: 860px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 12px; }
+.orch-stages { list-style: none; display: flex; gap: 8px; margin: 0 0 4px; padding: 0; font-size: 13px; color: var(--ink-3); }
+.orch-stages li { flex: 1; padding-top: 8px; border-top: 2px solid var(--line-2); }
+.orch-stages li.past { border-color: var(--accent); }
+.orch-stages li.on { border-color: var(--accent); color: var(--ink); font-weight: 500; }
+.orch-card { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.orch-card.need { border-color: var(--accent); }
+.orch-card h2 { font-size: 17px; line-height: 24px; font-weight: 600; margin: 0; }
+.orch-card p { margin: 0; }
+.orch-busy { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.orch-busy .what { font-weight: 500; }
+#orchLive:empty { display: none; }
+#orchLive .steps { padding: 0; margin: 0; }
+.orch-q { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.orch-q legend { float: left; font-weight: 500; padding: 0; }
+.orch-q p { font-size: 13px; }
+.orch-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.orch-opts .chip { height: auto; min-height: 32px; padding: 6px 12px; text-align: left; white-space: normal; }
+.orch-opts .chip { max-width: 100%; display: inline-block; }
+.orch-opts .chip span { overflow: visible; white-space: nowrap; font-size: 12px; margin-left: 4px; }
+.orch-opts .chip.on { border-color: var(--accent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
+.orch-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.orch-actions, .orch-change { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.orch-change .input { flex: 1; min-width: 200px; }
+.orch-task { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 12px 16px; }
+.orch-card .orch-task { background: none; }
+.orch-task-head, .orch-task > summary { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.orch-task-head .input { flex: 1; min-width: 120px; }
+.orch-task > summary { cursor: pointer; list-style: none; }
+.orch-task > summary::-webkit-details-marker { display: none; }
+.orch-task > summary .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orch-task > summary .muted { font-size: 12px; white-space: nowrap; }
+.orch-task .n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.orch-status { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.s-done .orch-status { color: var(--ok); }
+.s-needs_you .orch-status { color: var(--accent-text); }
+.orch-task details { margin-top: 8px; font-size: 13px; }
+.orch-task details summary { color: var(--ink-2); cursor: pointer; }
+.orch-task .orch-field { margin-top: 10px; }
+.orch-card p.orch-out { font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+.orch-part { margin-top: 12px; overflow-wrap: anywhere; }
+.orch-part h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 4px; }
+.orch-totals { font-size: 12px; margin: 4px 0 0; }
+@media (max-width: 760px) { .orch, .orch-setup { padding-left: 16px; padding-right: 16px; } }
+.orch-field .input.area { min-height: 0; width: 100%; box-sizing: border-box; }
+.orch { width: 100%; box-sizing: border-box; min-width: 0; }
+.orch > *, .orch-card > *, .orch-task > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.orch p, .orch .md, .orch p .mono, .orch .step .t { overflow-wrap: anywhere; }

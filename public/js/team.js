@@ -7,6 +7,7 @@
 //   parallel: each answers on its own, side by side.
 //   relay:    the first answers, each next one improves the answer so far, the lead goes last.
 //   review:   each answers, then the lead reads all the answers and writes one merged answer.
+//   orchestrate: one plans and checks, the others do the work in a folder (orchestrate.js).
 // A team run is saved as a chat (chat.team), so earlier runs stay in the chat list and follow-ups go
 // to the whole team with what was said before.
 
@@ -15,6 +16,7 @@ const TEAM_MODES = {
   parallel: { label: "Side by side", help: "Each AI answers on its own" },
   relay: { label: "Relay", lead: "Finished by", help: "The first answers, each next one improves it, the lead writes the final answer" },
   review: { label: "Answer, then merge", lead: "Merged by", help: "Each AI answers, then the lead compares the answers and writes one" },
+  orchestrate: { label: "Orchestrate", help: "One AI plans and checks, the others do the work" },
 };
 let teamMode = store.get("teamMode", "parallel");
 let teamLead = store.get("teamLead", "claude");
@@ -46,7 +48,7 @@ function renderCompare() { // the member cards: who is on the team, with which m
 }
 
 function renderTeamSetup() {
-  segPick($("#teamMode"), "mode", teamMode, (v) => { teamMode = v; store.set("teamMode", v); renderTeamSetup(); });
+  segPick($("#teamMode"), "mode", teamMode, (v) => { teamMode = v; store.set("teamMode", v); renderTeam(); });
   const list = members(), mode = TEAM_MODES[teamMode];
   const pick = $("#teamLead"); pick.innerHTML = "";
   for (const p of list) {
@@ -59,6 +61,12 @@ function renderTeamSetup() {
   $("#teamLeadLabel").textContent = mode.lead || "";
   const order = teamMode === "relay" && list.length > 1 ? ` · Order: ${relayOrder(list).map((p) => p.name).join(" → ")}` : "";
   $("#teamHelp").textContent = `${mode.label}: ${mode.help}${order}`;
+  // A run shows itself in the thread; setup is for starting one.
+  const run = !!(teamChat && teamChat.run), orch = teamMode === "orchestrate";
+  $("#view-team .team-setup").hidden = run; $("#cmpForm").hidden = run;
+  $("#cmpPick").hidden = run || orch; $("#orchSetup").hidden = run || !orch;
+  $("#cmpInput").placeholder = orch ? "What do you want made?" : "Ask the team";
+  if (orch && !run) renderOrchSetup();
 }
 const relayOrder = (list) => { const lead = leadOf(list); return [...list.filter((p) => p !== lead), lead]; };
 
@@ -79,6 +87,7 @@ function renderTeamBar() {
   sel.title = ACCESS[c.access || "standard"].help;
   sel.classList.toggle("warn", c.access === "full");
   renderMemBtn($("#teamMemBtn"), c);
+  for (const el of [sp, sel, b, $("#teamMemBtn")]) el.disabled = !!c.run; // a run keeps what it started with
   const busy = !!c.pending;
   $("#cmpSend").hidden = busy; $("#teamStop").hidden = !busy;
 }
@@ -95,7 +104,7 @@ $("#teamAccess").onchange = (e) => {
   if (v === "full" && !confirm("Full access turns off every permission check for every AI on this team.\n\nThey can then run any command and change or delete any file your Windows account can reach. Turn it on for this team?")) { renderTeamBar(); return; }
   c.access = v === "standard" ? undefined : v;
   if (chats.includes(c)) saveChats();
-  renderTeamBar(); toast(ACCESS[v].label);
+  renderTeamBar(); renderTeamSetup(); toast(ACCESS[v].label);
 };
 $("#teamFolder").onclick = async () => {
   const v = await askText({ title: "Folder for this team", help: "Every AI on the team works in this folder. Leave it empty for an empty temp folder", value: teamChat.cwd || "", placeholder: "C:\\Users\\you\\project", ok: "Use folder" });
@@ -176,8 +185,9 @@ function renderTeam() {
   const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
   box.innerHTML = "";
   const c = teamChat;
+  if (c.run) return renderOrch(box);
   if (!c.messages.length && !c.pending) {
-    box.innerHTML = `<div class="team-empty"><h2>Put a team on one prompt</h2><p>Pick the AIs above and how they work together. Side by side shows each answer, Relay passes one answer down the line to improve it, and Answer, then merge has the lead combine the best parts</p></div>`;
+    box.innerHTML = teamMode === "orchestrate" ? `<div class="team-empty"><h2>Give the team a goal</h2><p>The brain asks what's missing, writes a brief and a plan for you to approve, then the workers build it in your folder and the brain checks every result. Pick a project folder and let the AIs edit files first</p></div>` : `<div class="team-empty"><h2>Put a team on one prompt</h2><p>Pick the AIs above and how they work together. Side by side shows each answer, Relay passes one answer down the line to improve it, and Answer, then merge has the lead combine the best parts</p></div>`;
     return;
   }
   const rounds = new Map(); // round -> {user, answers[], merge, steps}
@@ -257,6 +267,7 @@ async function sendTeam(prompt) {
   const c = teamChat;
   const list = members();
   if (!prompt.trim() || c.pending) return;
+  if (teamMode === "orchestrate") return startOrch(prompt, teamAtt.take());
   if (!list.length) { toast("Pick at least one AI for the team"); return; }
   const mode = list.length < 2 ? "parallel" : teamMode;
   const lead = leadOf(list);
