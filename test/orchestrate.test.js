@@ -1,0 +1,120 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const O = require("../orchestrate.js");
+
+const W = [{ provider: "gemini", label: "Gemini" }, { provider: "claude", label: "Claude" }];
+const start = (ask = "auto") => O.createRun({ goal: "a page for a cafe", ask, brain: { provider: "claude" }, workers: W });
+const task = (id, more = {}) => ({ id, title: id, worker: "w1", goal: "do " + id, outputs: [id + ".txt"], doneWhen: ["it exists"], dependsOn: [], ...more });
+const Q = { questions: [{ q: "Web or PDF?", why: "form", options: ["Web", "PDF"], recommended: "Web" }] };
+const ok = (o) => ({ ok: true, text: typeof o === "string" ? o : JSON.stringify(o), ms: 10, usage: { in: 5, out: 5 } });
+
+// brain and worker answers come from lists, in order; everything asked is kept in `log`.
+function fake({ brain = [], worker = [], missing = () => false } = {}) {
+  const io = { log: [], saves: 0, files: {},
+    brain: async (p, o) => { io.log.push(["brain", p, o]); const a = brain.shift(); return a.ok === false ? a : ok(a); },
+    worker: async (w, t, p) => { io.log.push([w.id, p]); const a = worker.shift() || "made it"; return a.ok === false ? a : { ...ok(a), session: "s-" + t.id }; },
+    listing: () => "", snapshot: async () => "tree", changes: async () => ({ files: [{ path: "a.txt", status: "A" }] }), exists: (f) => !missing(f), check: async () => null, diff: async () => "",
+    writeBrief: (file, text) => { io.files[file] = text; return file; }, save: () => { io.saves++; } };
+  return io;
+}
+// A run that is approved and about to work on these tasks.
+async function approved(tasks, io) {
+  const run = start("skip");
+  await O.advance(run, fake({ brain: [{ brief: "The brief" }] }));
+  O.act(run, "brief", { brief: "The brief" }, io);
+  run.phase = "plan"; run.tasks = O.readPlan({ tasks }, run.workers).plan.tasks;
+  O.act(run, "approve");
+  return run;
+}
+
+test("a clear goal in Auto asks nothing, a vague one asks", async () => {
+  const clear = start(); await O.advance(clear, fake({ brain: [{ questions: [] }, { brief: "B" }] }));
+  assert.deepStrictEqual([clear.phase, clear.qa.length], ["brief", 0]);
+  const vague = start(), io = fake({ brain: [Q, { brief: "B" }] }); await O.advance(vague, io);
+  assert.deepStrictEqual([vague.phase, vague.questions[0].recommended], ["questions", "Web"]);
+  O.act(vague, "answer", { answers: [""] }); await O.advance(vague, io);
+  assert.strictEqual(vague.phase, "brief");
+  assert.match(io.log[1][1], /Web or PDF\?\nA: You decide \(you suggested: Web\)/);
+});
+
+test("Skip goes straight to a brief with assumptions; Always must ask; one follow-up set at most", async () => {
+  const skip = start("skip"), io = fake({ brain: [{ brief: "B" }] }); await O.advance(skip, io);
+  assert.deepStrictEqual([skip.phase, io.log.length], ["brief", 1]);
+  assert.match(io.log[0][1], /under Assumptions/); assert.doesNotMatch(io.log[0][1], /last chance to ask/);
+  const always = start("always"); await O.advance(always, fake({ brain: [{ questions: [] }, Q] }));
+  assert.strictEqual(always.phase, "questions");
+  const more = fake({ brain: [Q, Q, Q, { brief: "B" }] }), run = start(); await O.advance(run, more);
+  O.act(run, "answer", { answers: ["PDF"] }); await O.advance(run, more); assert.strictEqual(run.phase, "questions");
+  O.act(run, "answer", { answers: ["Web"] }); await O.advance(run, more); assert.strictEqual(run.phase, "brief"); // a third set is refused
+});
+
+test("a bad plan names every problem", () => {
+  const errs = (tasks) => O.readPlan({ tasks }, start().workers).errors.join(" ");
+  assert.strictEqual(errs([task("a"), task("b", { dependsOn: ["a"] })]), "");
+  assert.match(errs([]), /no tasks/);
+  assert.match(errs(Array.from({ length: 6 }, (_, i) => task("t" + i))), /6 tasks/);
+  assert.match(errs([task("a", { worker: "w9" })]), /unknown worker "w9"/);
+  assert.match(errs([task("a"), task("a")]), /used twice/);
+  assert.match(errs([task("a", { dependsOn: ["b"] }), task("b", { dependsOn: ["a"] })]), /circle: a, b/);
+  for (const p of ["../x", "C:\\x", "/etc/x", "a/../../x", "~/x"]) assert.match(errs([task("a", { outputs: [p] })]), /not a path inside/);
+  assert.strictEqual(O.safePath(".\\img\\a.png"), "img/a.png");
+});
+
+test("broken JSON gets one more try, then the run fails and can resume", async () => {
+  const good = start(); await O.advance(good, fake({ brain: ["sure!", { questions: [] }, { brief: "B" }] })); assert.strictEqual(good.phase, "brief");
+  const run = start(); await O.advance(run, fake({ brain: ["no", "still no"] }));
+  assert.deepStrictEqual([run.phase, run.resume], ["failed", "asking"]);
+  O.act(run, "resume", { brain: { provider: "gemini" } }); await O.advance(run, fake({ brain: [Q] }));
+  assert.deepStrictEqual([run.phase, run.brain.provider], ["questions", "gemini"]);
+});
+
+test("redo then pass: the fix goes to the worker, then the next task runs", async () => {
+  const io = fake({ brain: [{ verdict: "redo", reason: "too small", fix: "make it bigger" }, { verdict: "pass" }, { verdict: "pass" }, "All done"] });
+  const run = await approved([task("a"), task("b", { dependsOn: ["a"], worker: "w2" })], io); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.tasks.map((t) => t.status), run.tasks[0].tries, run.closing], ["done", ["done", "done"], 1, "All done"]);
+  const workers = io.log.filter((x) => x[0] !== "brain");
+  assert.deepStrictEqual(workers.map((x) => x[0]), ["w1", "w1", "w2"]);
+  assert.match(workers[1][1], /make it bigger/); assert.match(workers[2][1], /a \(done\): made it/);
+  assert.deepStrictEqual([run.totals.w1.calls, run.totals.w1.tokens, run.totals.brain.calls], [2, 20, 5]);
+});
+
+test("missing files are sent back without asking the brain; after two redos it needs you", async () => {
+  const io = fake({ missing: () => true }), run = await approved([task("a")], io); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.need.task, io.log.filter((x) => x[0] === "brain").length, io.log.length], ["needs_you", "a", 0, 3]);
+  O.act(run, "retry", { worker: "w2", note: "try harder" });
+  const io2 = fake({ brain: [{ verdict: "pass" }, "ok"] }); await O.advance(run, io2);
+  assert.strictEqual(run.phase, "done"); assert.strictEqual(io2.log[0][0], "w2"); assert.match(io2.log[0][1], /TASK: a[\s\S]*The user says: try harder/);
+});
+
+test("a worker that fails needs you; skipping goes on", async () => {
+  const io = fake({ worker: [{ ok: false, error: "limit reached", ms: 1 }, "fine"], brain: [{ verdict: "pass" }, "ok"] });
+  const run = await approved([task("a"), task("b", { dependsOn: ["a"] })], io); await O.advance(run, io);
+  assert.match(run.need.why, /limit reached/);
+  O.act(run, "skip"); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.tasks.map((t) => t.status)], ["done", ["skipped", "done"]]);
+});
+
+test("stop puts the task back; a restart while checking doesn't redo the work", async () => {
+  const io = fake({ worker: [{ ok: false, stopped: true, ms: 1 }] }), run = await approved([task("a")], io); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.resume, run.tasks[0].status], ["stopped", "running", "waiting"]);
+  O.act(run, "resume"); run.tasks[0].status = "checking"; // as saved when the server went down mid-check
+  const io2 = fake({ brain: [{ verdict: "pass" }, "ok"] }); await O.advance(run, io2);
+  assert.deepStrictEqual([run.phase, io2.log.filter((x) => x[0] !== "brain").length], ["done", 0]);
+});
+
+test("nothing runs before the plan is approved, and edits are checked", async () => {
+  const io = fake({ brain: [{ brief: "B" }, { summary: "S", tasks: [task("a"), task("b", { dependsOn: ["a"] })] }] }), run = start("skip");
+  await O.advance(run, io); assert.throws(() => O.act(run, "approve"), /moved on/);
+  O.act(run, "brief", { brief: "Mine", file: "brief.md" }, io); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, io.files["brief.md"], io.log.filter((x) => x[0] !== "brain").length], ["plan", "Mine", 0]);
+  assert.throws(() => O.act(run, "approve", { tasks: [task("a", { outputs: ["../../x"] })] }), /not a path inside/);
+  O.act(run, "approve", { tasks: [task("b", { dependsOn: ["a"] })] }); // the user deleted a
+  assert.deepStrictEqual(run.tasks.map((t) => [t.id, t.dependsOn]), [["b", []]]);
+});
+
+test("files changed outside the task's outputs are pointed out", () => {
+  const t = { ...task("a", { outputs: ["img", "a.txt"] }), guardrails: [], changes: { files: [{ path: "img/x.png", status: "A" }, { path: "a.txt", status: "M" }, { path: "server.js", status: "M" }] } };
+  assert.deepStrictEqual(O.outside(t), ["server.js"]);
+  assert.match(O.reviewPrompt({ brief: "B" }, t, ""), /CHANGED WITHOUT BEING ASKED\n- server\.js\n\nLOOK AT THESE PICTURES YOURSELF\n- img\/x\.png/);
+});
