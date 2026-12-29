@@ -44,6 +44,7 @@
 - Hand a project's context to EdithOS from Claude Code, Codex or Antigravity (`share_context`).
 - Verify loop: a Space's check command runs after an AI changes files; failures go back to that AI.
 - Auto can use Jev (TypeSafe) to judge the task and how hard it is, and picks the Claude model to match. Needs `TYPESAFE_API_KEY`.
+- A chat deleted on one page no longer comes back from another page that still had it.
 - Orchestrate, a new Team mode: one AI asks what's missing, writes a brief and a plan you approve, and checks what the other AIs make in your folder. It keeps going with the page closed.
 
 ### Fixes

@@ -682,6 +682,7 @@ function chatDb() {
     fs.mkdirSync(DATA, { recursive: true });
     db = new DatabaseSync(path.join(DATA, "app.db"));
     db.exec(`PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS deleted_chats (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, cwd TEXT NOT NULL DEFAULT '', data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS chats_at ON chats (at DESC);`);
   } catch (e) {
@@ -1136,7 +1137,7 @@ function importChats(list) {
   const has = d.prepare("SELECT 1 FROM chats WHERE id = ?");
   let n = 0;
   d.exec("BEGIN");
-  try { for (const c of list) { if (!has.get(String(c && c.id))) { saveChat(c); n++; } } d.exec("COMMIT"); }
+  try { for (const c of list) { if (!has.get(String(c && c.id))) { saveChat(c); d.prepare("DELETE FROM deleted_chats WHERE id = ?").run(String(c.id)); n++; } } d.exec("COMMIT"); }
   catch (e) { d.exec("ROLLBACK"); throw e; }
   return n;
 }
@@ -1573,6 +1574,8 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/chats/save") {
         // The server may have written this chat since the page last pulled it (a schedule, a prompt from Claude):
         // an older copy from the page doesn't overwrite it; the page pulls the new one instead.
+        // Deleted from another page or port: this page still had it, and must not bring it back.
+        if (body.chat && chatDb().prepare("SELECT 1 FROM deleted_chats WHERE id = ?").get(String(body.chat.id))) return send(res, 200, { ok: true, gone: true });
         const had = body.chat && chatDb().prepare("SELECT at FROM chats WHERE id = ?").get(String(body.chat.id));
         if (had && had.at > Number(body.chat.at)) return send(res, 200, { ok: true, stale: true });
         // A run belongs to the server: the page may only change what is around it.
@@ -1582,7 +1585,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === "/api/chats/delete") {
         const job = orchJobs.get(String(body.id)); if (job) job.ctl.abort();
-        chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id)); return send(res, 200, { ok: true }); }
+        chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id));
+        chatDb().prepare("INSERT OR REPLACE INTO deleted_chats (id, at) VALUES (?, ?)").run(String(body.id), Date.now());
+        return send(res, 200, { ok: true });
+      }
       if (url.pathname === "/api/chats/import") return send(res, 200, { ok: true, added: importChats(Array.isArray(body.chats) ? body.chats : []) });
       return send(res, 404, { error: "Not found" });
     }
