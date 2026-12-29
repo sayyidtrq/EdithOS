@@ -209,6 +209,8 @@ function act(run, action, p = {}, io = {}) {
       if (p.worker && p.worker !== t.worker) { if (!run.workers.some((w) => w.id === p.worker)) throw bad("Unknown worker."); t.worker = p.worker; t.session = ""; }
       if (str(p.goal, 4000)) t.goal = str(p.goal, 4000);
       t.fix = [t.review && t.review.fix, p.note && `The user says: ${str(p.note, 2000)}`].filter(Boolean).join("\n\n");
+      // The reviewer has to know your answer too, or it asks again.
+      if (str(p.note, 2000)) t.ask = [t.ask, `${run.need.question ? `Asked: ${run.need.why}\nThe user answered: ` : ""}${str(p.note, 2000)}`].filter(Boolean).join("\n");
       t.status = "waiting"; t.tries = 0; delete run.need; run.phase = "running"; return;
     }
     case "skip": need().status = "skipped"; delete run.need; run.phase = "running"; return;
@@ -267,7 +269,7 @@ function workPrompt(run, t) {
   const deps = t.dependsOn.map((d) => run.tasks.find((x) => x.id === d)).filter(Boolean);
   return `You are one worker in a team of AIs. Do only this task, in the current folder.\n\nTASK: ${t.title}\n${t.goal}` +
     lines("READ THESE FIRST", t.inputs) + lines("PRODUCE EXACTLY THESE (relative to the current folder)", t.outputs) +
-    lines("DON'T", [...t.guardrails, "Don't change files that aren't listed above"]) + lines("DONE WHEN", t.doneWhen) + (t.ask ? `\n\nTHE USER ASKED FOR THIS (it goes before the rest)\n${t.ask}` : "") +
+    lines("DON'T", [...t.guardrails, "Don't change files that aren't listed above", ...(run.access === "full" ? [] : ["Don't run shell commands: here they can be refused, and that can end your work before the files exist. Use your file tools"])]) + lines("DONE WHEN", t.doneWhen) + (t.ask ? `\n\nTHE USER ASKED FOR THIS (it goes before the rest)\n${t.ask}` : "") +
     `\n\nBRIEF FOR THE WHOLE PROJECT\n${run.brief.slice(0, 5000)}` +
     lines("WHAT OTHERS DID BEFORE YOU", deps.map((d) => `${d.title} (${d.status}): ${str(d.report, 800)}`)) +
     `${t.fix ? `\n\nFIX THIS FROM THE LAST TRY\n${t.fix}` : ""}\n\nThe files are the result, so write them; don't paste their content into your answer. End with a report of at most 8 lines: what you made, what you checked, and anything unfinished or uncertain.`;
@@ -282,7 +284,7 @@ function reviewPrompt(run, t, diff) {
     lines("FILES CHANGED", files) + lines("CHANGED WITHOUT BEING ASKED", stray) + lines("LOOK AT THESE PICTURES YOURSELF", pics) +
     (t.check ? `\n\nTHE PROJECT'S CHECK \`${t.check.command}\` ${t.check.ok ? "PASSED" : `FAILED (later tasks may still have to fix that)\n${t.check.output}`}` : "") +
     (diff ? `\n\nDIFF (may be cut)\n${diff}` : "") +
-    `\n\nOpen the files you need. pass: every "done when" holds and it fits the brief. redo: something concrete is wrong; say exactly what to fix. ask_user: only the user can decide; put the question in reason. Small matters of taste are not a reason to redo. Write reason in the user's language.\n\n${JSON_ONLY}\n{"verdict":"pass|redo|ask_user","reason":"one or two sentences","fix":"what to do, for redo"}`;
+    `\n\nOpen the files you need. pass: every "done when" holds and it fits the brief. redo: something concrete is wrong; say exactly what to fix. ask_user: only the user can decide; put the question in reason. Small matters of taste are not a reason to redo. Write reason for the user, in the language they wrote their goal in: "${run.goal.replace(/\s+/g, " ").slice(0, 120)}".\n\n${JSON_ONLY}\n{"verdict":"pass|redo|ask_user","reason":"one or two sentences","fix":"what to do, for redo"}`;
 }
 
 function sortPrompt(run) {
@@ -354,7 +356,7 @@ const STEPS = {
       io.save();
       const w = run.workers.find((x) => x.id === t.worker);
       // A worker that still has its session only needs the fix.
-      const r = await io.worker(w, t, t.session && t.fix ? `Your last result was checked and needs a fix. Same task, same rules.\n\n${t.fix}\n\nEnd with a short report.` : workPrompt(run, t));
+      const r = await io.worker(w, t, t.session && t.fix ? `Your last result was checked and needs a fix. Same task, same rules.\n\n${t.fix}${t.ask && !t.fix.includes(t.ask) ? `\n\nThe user also wants: ${t.ask}` : ""}\n\nEnd with a short report.` : workPrompt(run, t));
       count(run, w.id, r, t);
       if (r.stopped) throw new Halt("stopped");
       if (!r.ok) return needYou(run, t, `${w.label} couldn't do it: ${str(r.error, 800)}`);

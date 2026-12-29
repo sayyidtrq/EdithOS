@@ -116,7 +116,7 @@ test("nothing runs before the plan is approved, and edits are checked", async ()
 test("files changed outside the task's outputs are pointed out", () => {
   const t = { ...task("a", { outputs: ["img", "a.txt"] }), guardrails: [], changes: { files: [{ path: "img/x.png", status: "A" }, { path: "a.txt", status: "M" }, { path: "server.js", status: "M" }] } };
   assert.deepStrictEqual(O.outside(t), ["server.js"]);
-  assert.match(O.reviewPrompt({ brief: "B" }, t, ""), /CHANGED WITHOUT BEING ASKED\n- server\.js\n\nLOOK AT THESE PICTURES YOURSELF\n- img\/x\.png/);
+  assert.match(O.reviewPrompt({ goal: "G", brief: "B" }, t, ""), /CHANGED WITHOUT BEING ASKED\n- server\.js\n\nLOOK AT THESE PICTURES YOURSELF\n- img\/x\.png/);
 });
 
 // ---------- rounds ----------
@@ -181,4 +181,17 @@ test("finishing after several rounds writes one note over all of them; old runs 
   assert.strictEqual(two.closing, "All of it"); assert.match(io.log[0][1], /- a \(done\)[\s\S]*- b \(done\)/);
   const old = await finished(); for (const k of ["round", "rounds", "later", "inbox"]) delete old[k];
   await say(old, { items: [{ kind: "idea", what: "z" }] }); assert.strictEqual(old.phase, "feedback");
+});
+
+test("a wish for a task that waits for a redo reaches its worker along with the fix", async () => {
+  const io = fake({ brain: [pass, "note"] }), run = await approved([task("a")], io);
+  Object.assign(run.tasks[0], { session: "s", fix: "write the file", tries: 1 }); run.inbox = ["blue"];
+  await O.advance(run, fake({ brain: [{ items: [{ kind: "tweak", what: "blue", redo: ["a"] }] }] })); O.act(run, "apply"); await O.advance(run, io);
+  assert.match(io.log[0][1], /write the file\n\nThe user also wants: blue/); assert.strictEqual(run.phase, "done");
+});
+
+test("the answer to a question reaches the reviewer, so it doesn't ask again", async () => {
+  const io = fake({ brain: [{ verdict: "ask_user", reason: "Hero or nav?" }] }), run = await approved([task("a")], io); await O.advance(run, io);
+  O.act(run, "retry", { note: "hero" }); const io2 = fake({ brain: [pass, "note"] }); await O.advance(run, io2);
+  assert.match(io2.log[1][1], /THE USER ASKED FOR THIS CHANGE[^\n]*\nAsked: Hero or nav\?\nThe user answered: hero/); assert.strictEqual(run.phase, "done");
 });
