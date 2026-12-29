@@ -3,8 +3,8 @@
 // Plain scripts (not modules) loaded in order by index.html; they share one global scope.
 "use strict";
 
-const ORCH_STAGES = [["Questions", ["asking", "questions"]], ["Brief", ["briefing", "brief"]], ["Plan", ["planning", "plan"]], ["Work", ["running", "needs_you"]], ["Done", ["finishing", "done"]]];
-const ORCH_BUSY = { asking: "Reading your goal", briefing: "Writing the brief", planning: "Planning the tasks", running: "Working", finishing: "Writing the closing note" };
+const ORCH_STAGES = [["Questions", ["asking", "questions"]], ["Brief", ["briefing", "brief"]], ["Plan", ["planning", "plan"]], ["Work", ["running", "needs_you", "wrapping"]], ["Checkpoint", ["checkpoint", "sorting", "feedback"]], ["Done", ["finishing", "done"]]];
+const ORCH_BUSY = { asking: "Reading your goal", briefing: "Writing the brief", planning: "Planning the tasks", running: "Working", wrapping: "Summing up the round", sorting: "Sorting your feedback", finishing: "Writing the closing note" };
 const ORCH_ASK = { auto: "Ask me if something is missing", always: "Always ask me first", skip: "Don't ask, just start" };
 const TASK_STATUS = { waiting: "Waiting", working: "Working", checking: "Checking", done: "Done", needs_you: "Needs you", skipped: "Skipped" };
 
@@ -97,7 +97,7 @@ const orchOpen = new Set(); // tasks shown in full
 const orchKey = (r) => JSON.stringify([r.run, r.elsewhere]);
 
 // What you've typed but not sent, kept over reloads. It goes with one state of the run.
-const draftKey = (run) => [run.phase, run.qa.length, run.brief.length, run.summary.length, run.tasks.length].join(":");
+const draftKey = (run) => [run.phase, run.round, run.feedback ? run.feedback.text.length : 0, run.qa.length, run.brief.length, run.summary.length, run.tasks.length].join(":");
 function orchDraft(id, run) {
   const name = "orchDraft:" + id, was = store.get(name, null), d = was && was.key === draftKey(run) ? was : { key: draftKey(run) };
   return { d, keep: () => store.set(name, d) };
@@ -199,12 +199,61 @@ function orchPlan(box, id, run) {
       orchText("What not to do", t.guardrails.join("\n"), 2, set("guardrails")), orchText("Done when", t.doneWhen.join("\n"), 3, set("doneWhen")));
     box.append(card);
   });
-  const go = orchBtn("Approve and start", () => orchAct("approve", { tasks }), "btn primary"); go.disabled = !tasks.length;
+  if (d.later == null) d.later = run.later.join("\n");
+  if (run.later.length) box.append(orchText("Later rounds, one per line. They're planned after you've seen this one", d.later, Math.min(run.later.length + 1, 6), (v) => { d.later = v; keep(); }));
+  const go = orchBtn("Approve and start", () => orchAct("approve", { tasks, later: toLines(d.later) }), "btn primary"); go.disabled = !tasks.length;
   box.append(orchActions(go), orchChange("revise", d, keep));
 }
 
-function orchTasks(box, id, run) {
-  run.tasks.forEach((t, i) => {
+// Your say on the work: a box that sends feedback to the brain.
+function orchSay(id, run, help) {
+  const { d, keep } = orchDraft(id, run), f = orchText(help, d.say || "", 3, (v) => { d.say = v; keep(); });
+  $("textarea", f).placeholder = "The title is too small. Also, this is for investors, not customers";
+  return [f, orchActions(orchBtn("Send feedback", () => orchAct("feedback", { text: d.say || "" })))];
+}
+const orchUsed = (v) => `${secs(v.ms)}, ${num(v.tokens)} tokens`;
+
+function orchCheckpoint(box, id, run) {
+  const done = run.phase === "done", was = run.mark || { ms: 0, tokens: 0 };
+  box.append(orchEl(`<h2>${done ? "Done" : `Round ${run.round} is ready to look at`}</h2>`), orchEl(`<div class="md">${md(run.closing || "")}</div>`),
+    orchEl(`<p class="muted">Everything is in <span class="mono">${esc(run.dir)}</span>. This round took ${orchUsed({ ms: run.spent.ms - was.ms, tokens: run.spent.tokens - was.tokens })}</p>`));
+  if (!done && run.later.length) box.append(orchEl(`<div class="orch-part"><h4>Next</h4><ol class="orch-later">${run.later.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>`));
+  if (!done) box.append(orchActions(...(run.later.length ? [orchBtn(`Plan round ${run.round + 1}`, () => orchAct("continue"), "btn primary")] : []), orchBtn("Finish here", () => orchAct("finish"))));
+  box.append(...orchSay(id, run, done ? "Something to change or add?" : "Or say what should be different first"));
+}
+
+const ORCH_KIND = { tweak: "Tweak: redo only this", direction: "Change of direction: new brief and plan", idea: "Idea for a later round" };
+function orchFeedback(box, id, run) {
+  const { d, keep } = orchDraft(id, run), items = (d.items = d.items || run.feedback.items.map((i) => ({ ...i, redo: [...i.redo] })));
+  const known = [...new Map([...run.rounds.flatMap((r) => r.tasks), ...run.tasks].map((t) => [t.id, t])).values()];
+  box.append(orchEl(`<h2>Is this what you meant?</h2>`), orchEl(`<p class="muted">Nothing has changed yet. Finished tasks you don't tick stay as they are</p>`));
+  items.forEach((it, i) => {
+    const card = orchEl(`<div class="orch-task"><div class="orch-task-head"></div></div>`), kind = orchEl(`<select class="select sm" aria-label="Kind of point ${i + 1}"></select>`);
+    for (const [k, v] of Object.entries(ORCH_KIND)) kind.add(new Option(v, k, false, k === it.kind));
+    kind.onchange = () => { it.kind = kind.value; keep(); renderTeam(); };
+    const x = orchEl(`<button type="button" class="icon-btn" title="Leave this out" aria-label="Leave out point ${i + 1}">${icon("x")}</button>`); x.onclick = () => { items.splice(i, 1); keep(); renderTeam(); };
+    $(".orch-task-head", card).append(kind, orchEl(`<span class="grow"></span>`), x);
+    card.append(orchText("What changes", it.what, 2, (v) => { it.what = v; keep(); }));
+    if (it.kind !== "idea") {
+      const row = orchEl(`<div class="orch-redo"><span class="muted">Redo</span></div>`);
+      for (const t of known) {
+        const l = orchEl(`<label class="orch-tool"><input type="checkbox">${esc(t.title)}</label>`), c = $("input", l); c.checked = it.redo.includes(t.id);
+        c.onchange = () => { it.redo = [...it.redo.filter((y) => y !== t.id), ...(c.checked ? [t.id] : [])]; keep(); }; row.append(l);
+      }
+      card.append(row);
+    }
+    box.append(card);
+  });
+  if (items.some((i) => i.kind === "direction")) {
+    if (d.brief == null) d.brief = run.feedback.brief || run.brief;
+    box.append(orchText("The brief with this change", d.brief, 14, (v) => { d.brief = v; keep(); }));
+  }
+  const go = orchBtn("Looks right, go", () => orchAct("apply", { items, brief: d.brief || "" }), "btn primary"); go.disabled = !items.length;
+  box.append(orchActions(go, orchBtn("Forget this feedback", () => orchAct("dismiss"))));
+}
+
+function orchTasks(box, id, run, tasks = run.tasks) {
+  tasks.forEach((t, i) => {
     const w = run.workers.find((x) => x.id === t.worker) || {}, on = t.status === "working" || t.status === "checking";
     const det = orchEl(`<details class="orch-task s-${esc(t.status)}"><summary><span class="n">${i + 1}</span>${on ? `<span class="light live" style="--pc:${esc((byId[w.provider] || {}).color || "var(--accent)")}"></span>` : ""}<span class="t"></span><span class="orch-status">${esc(TASK_STATUS[t.status] || t.status)}${t.tries ? ` · redo ${t.tries} of 2` : ""}</span><span class="muted">${esc(w.label || "")}</span><span class="grow"></span><span class="mono muted">${t.ms ? secs(t.ms) : ""}${t.tokens ? ` · ${num(t.tokens)} tokens` : ""}</span></summary></details>`);
     $(".t", det).textContent = t.title;
@@ -213,6 +262,7 @@ function orchTasks(box, id, run) {
     const li = (a) => a.map((x) => `- ${x}`).join("\n");
     if (t.review) part(t.review.verdict === "pass" ? "Checked: it passes" : "Checked: not right yet", t.review.reason);
     if (t.check) part(t.check.ok ? `${t.check.command} passed` : `${t.check.command} failed`, t.check.ok ? "" : "```\n" + t.check.output.slice(-1500) + "\n```");
+    if (t.ask) part("You asked for", t.ask);
     part("Report", t.report);
     if ((t.outside || []).length) part("Changed without being asked", li(t.outside));
     const pics = ((t.changes || {}).files || []).filter((f) => f.status !== "D" && /\.(png|jpe?g|webp|gif)$/i.test(f.path)).slice(0, 12);
@@ -238,7 +288,7 @@ function orchNeed(box, id, run) {
 }
 
 function renderOrch(box) {
-  const c = teamChat, top = box.scrollTop;
+  const c = teamChat, top = box.scrollTop, typing = document.activeElement && document.activeElement.closest(".orch-mid textarea"), at0 = typing && typing.selectionStart;
   box.innerHTML = "";
   if (!orchNow || orchNow.id !== c.id) { box.innerHTML = `<div class="orch"><p class="muted">Loading the run</p></div>`; orchPoll(); return; }
   const { run, elsewhere } = orchNow, page = orchEl(`<div class="orch"></div>`);
@@ -253,10 +303,17 @@ function renderOrch(box) {
     card.append(orchEl(`<div class="orch-busy"><span class="light live"></span><span class="what"></span><span class="muted">${esc(who)}</span><span class="timer mono muted" id="orchTimer" data-start="${Date.now()}"></span><span class="grow"></span></div>`), orchEl(`<div id="orchLive"></div>`));
     $(".what", card).textContent = run.phase === "running" && t ? `${t.status === "checking" ? "Checking" : "Working on"}: ${t.title}` : ORCH_BUSY[run.phase];
     if (elsewhere) card.append(orchEl(`<p class="muted">Another EdithOS server is working on this run</p>`)); else $(".orch-busy", card).append(orchBtn("Stop", () => orchAct("stop"), "btn", "stop"));
+    // Said while it runs: it waits for the current task, so nothing is cut off.
+    if (run.phase === "running" && !elsewhere) {
+      const det = orchEl(`<details class="orch-mid"><summary>${run.inbox.length ? "Feedback sent. The brain reads it after this task" : "Give feedback while it works"}</summary></details>`);
+      det.open = orchOpen.has("mid"); det.ontoggle = () => (det.open ? orchOpen.add("mid") : orchOpen.delete("mid"));
+      det.append(...orchSay(c.id, run, "It waits until the current task is over")); card.append(det);
+    }
   } else if (run.phase === "questions") orchQuestions(card, c.id, run);
   else if (run.phase === "brief") orchBrief(card, c.id, run);
   else if (run.phase === "plan") orchPlan(card, c.id, run);
-  else if (run.phase === "done") card.append(orchEl(`<h2>Done</h2>`), orchEl(`<div class="md">${md(run.closing || "")}</div>`), orchEl(`<p class="muted">Everything is in <span class="mono">${esc(run.dir)}</span></p>`));
+  else if (run.phase === "done" || run.phase === "checkpoint") orchCheckpoint(card, c.id, run);
+  else if (run.phase === "feedback") orchFeedback(card, c.id, run);
   else if (run.resume) {
     const brain = { ...run.brain }, was = JSON.stringify(brain);
     card.classList.add("need");
@@ -267,10 +324,16 @@ function renderOrch(box) {
   }
   if (run.phase === "needs_you") orchNeed(page, c.id, run); else page.append(card);
 
-  if (run.tasks.length && run.phase !== "plan" && run.resume !== "plan" && run.phase !== "planning") orchTasks(page, c.id, run);
+  if (run.tasks.length && run.phase !== "plan" && run.resume !== "plan" && run.phase !== "planning") { if (run.rounds.length) page.append(orchEl(`<h3 class="orch-round">Round ${run.round}</h3>`)); orchTasks(page, c.id, run); }
+  for (const r of [...run.rounds].reverse()) {
+    const det = orchEl(`<details class="orch-task"><summary><span class="t">Round ${r.n}</span><span class="muted">${r.tasks.length} task${r.tasks.length === 1 ? "" : "s"}</span><span class="grow"></span><span class="mono muted">${orchUsed(r)}</span></summary><div class="orch-past"></div></details>`), key = "round" + r.n;
+    det.open = orchOpen.has(key); det.ontoggle = (e) => { if (e.target === det) det.open ? orchOpen.add(key) : orchOpen.delete(key); };
+    orchTasks($(".orch-past", det), c.id, run, r.tasks); page.append(det);
+  }
   if (run.brief && run.phase !== "brief") page.append(orchEl(`<details class="orch-task"><summary><span class="t">Brief</span><span class="grow"></span><span class="mono muted">${esc(run.briefFile || "")}</span></summary><div class="md orch-part">${md(run.brief)}</div></details>`));
   const used = Object.entries(run.totals);
   if (used.length) page.append(orchEl(`<p class="orch-totals mono muted">${used.map(([k, v]) => `${esc(k === "brain" ? "Brain" : (run.workers.find((w) => w.id === k) || {}).label || k)}: ${secs(v.ms)}, ${num(v.tokens)} tokens`).join(" · ")}</p>`));
   box.append(page); box.scrollTop = top;
   drawOrchLive();
+  const mid = typing && $(".orch-mid textarea", box); if (mid) { mid.focus(); mid.setSelectionRange(at0, at0); } // redrawn while you typed
 }

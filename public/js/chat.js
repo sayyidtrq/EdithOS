@@ -319,7 +319,7 @@ async function syncChats() {
     const mine = chats.find((x) => x.id === c.id);
     if (mine && (mine.at >= c.at || mine.pending)) continue; // saved by this page
     const got = await pullChat(c.id), now = chats.find((x) => x.id === c.id);
-    if (got && now.run && now.unread) toast(`"${clipText(now.title, 40)}" ${now.run.phase === "done" ? "is done" : "is waiting for you"}`);
+    if (got && now.run && now.unread) toast(`"${clipText(now.title, 40)}" ${now.run.phase === "done" ? "is done" : now.run.phase === "checkpoint" ? "has a round ready" : "is waiting for you"}`);
     if (got && c.id.startsWith("relay-")) toast(`New answer in "${clipText(chats.find((x) => x.id === c.id).title, 40)}"`);
   }
   renderChatList(); if (chats.some((c) => c.id === activeChat.id)) renderChat();

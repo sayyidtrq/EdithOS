@@ -942,7 +942,8 @@ function orchSave(id, run) {
   if (!chat) { const j = orchJobs.get(id); if (j) j.ctl.abort(); return; } // deleted meanwhile: don't bring it back
   chat.run = run; chat.at = Math.max(Date.now(), chat.at + 1);
   if (!orch.ACTIVE.has(run.phase)) chat.unread = true;
-  if (run.phase === "done" && !chat.messages.some((m) => m.role === "assistant")) chat.messages.push({ role: "assistant", provider: run.brain.provider, model: run.brain.model, content: run.closing, round: 1 });
+  // The closing note is also the chat's answer, so search and export find it.
+  if (["checkpoint", "done"].includes(run.phase)) chat.messages = [...chat.messages.filter((m) => m.role !== "assistant"), { role: "assistant", provider: run.brain.provider, model: run.brain.model, content: run.closing, round: 1 }];
   saveChat(chat);
 }
 
@@ -981,8 +982,9 @@ function orchIo(id, run, job) {
     save: () => orchSave(id, run),
     listing: () => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !/^(\.git|\.ai-attachments|node_modules)$/.test(e.name)).slice(0, 60).map((e) => e.name + (e.isDirectory() ? "/" : "")).join("\n"); } catch { return ""; } },
     // slim: a call that needs no files or tools runs without them (about 1k tokens instead of 50k on Claude).
+    // true: only when the folder is empty; "always": everything it needs is in the prompt.
     brain: async (prompt, { slim, memory } = {}) => {
-      const p = loadProviders()[run.brain.provider] || {}, small = slim && p.slimArgs && !fs.readdirSync(dir).length;
+      const p = loadProviders()[run.brain.provider] || {}, small = slim && p.slimArgs && (slim === "always" || !fs.readdirSync(dir).length);
       const out = await call(run.brain, "brain", prompt, { memory, session: small ? "" : run.session, extraArgs: small ? p.slimArgs : [] });
       if (!small && out.session) run.session = out.session;
       return out;
@@ -1020,7 +1022,7 @@ function orchFree(run) {
 function orchGo(id, run) {
   if (!orch.ACTIVE.has(run.phase)) return orchSave(id, run);
   const dir = orchFree(run);
-  const job = { dir, ctl: new AbortController(), live: { who: "", start: Date.now(), steps: [] } };
+  const job = { dir, run, ctl: new AbortController(), live: { who: "", start: Date.now(), steps: [] } };
   orchJobs.set(id, job); run.pid = process.pid;
   orchSave(id, run);
   orch.advance(run, orchIo(id, run, job)).catch((e) => console.error("Orchestrate: " + e.message)).finally(() => orchJobs.delete(id));
@@ -1045,6 +1047,7 @@ function orchAct(b) {
   if (!chat || !chat.run) throw httpErr(404, "No such run.");
   const { run } = chat, job = orchJobs.get(id);
   if (orchElsewhere(id, run)) throw httpErr(409, "Another EdithOS server is working on this run.");
+  if (job && b.action === "feedback") { orch.act(job.run, "feedback", b); orchSave(id, job.run); return { ok: true }; } // it waits for the current task
   if (job) { if (b.action !== "stop") throw httpErr(409, "It's still working. Stop it first."); job.ctl.abort(); return { ok: true }; }
   if (orchLost(id, run)) orch.interrupt(run);
   if (b.action !== "stop") orchFree(run);
@@ -1054,14 +1057,15 @@ function orchAct(b) {
   return { ok: true };
 }
 
+const orchTask = ({ session, before, ...t }) => ({ ...t, outside: orch.outside(t) });
 function orchView(id) {
   const chat = CHAT_ID.test(id) && getChat(id);
   if (!chat || !chat.run) throw httpErr(404, "No such run.");
-  const { run } = chat, job = orchJobs.get(id), lost = orchLost(id, run);
+  const run = orch.up(chat.run), job = orchJobs.get(id), lost = orchLost(id, run);
   if (lost) { orch.interrupt(run); run.phase = "interrupted"; }
   const { session, pid, ...rest } = run;
   return { ok: true, title: chat.title, at: chat.at, live: job ? job.live : null, elsewhere: orchElsewhere(id, run),
-    run: { ...rest, ...(run.phase === "brief" ? { briefFile: briefName(run.dir, run.briefFile) } : {}), tasks: run.tasks.map(({ session: s, before, ...t }) => ({ ...t, outside: orch.outside(t) })) } };
+    run: { ...rest, ...(run.phase === "brief" ? { briefFile: briefName(run.dir, run.briefFile) } : {}), spent: orch.spent(run), tasks: run.tasks.map(orchTask), rounds: run.rounds.map((r) => ({ ...r, tasks: r.tasks.map(orchTask) })) } };
 }
 
 // If this answer changed files and its Space has a check command, check them and let the AI fix failures.

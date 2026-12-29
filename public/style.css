@@ -766,3 +766,12 @@ button.file-chip:hover { color: var(--ink); }
 .orch { width: 100%; box-sizing: border-box; min-width: 0; }
 .orch > *, .orch-card > *, .orch-task > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .orch p, .orch .md, .orch p .mono, .orch .step .t { overflow-wrap: anywhere; }
+
+.orch-later { margin: 0; padding-left: 20px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.orch-redo { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+.orch-round { font-size: 13px; font-weight: 500; color: var(--ink-2); margin: 8px 0 0; }
+.orch-past { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.orch-task .orch-past .orch-task { background: none; margin: 0; }
+.orch-mid summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.orch-mid .orch-field { margin: 10px 0; }
+.orch-field textarea.input.area { font: inherit; font-size: 14px; line-height: 21px; color: var(--ink); }
