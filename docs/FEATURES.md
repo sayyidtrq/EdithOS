@@ -119,8 +119,12 @@ Everything the app does, in detail. For what each AI can and can't do through it
   - The run lives in EdithOS, not in the page: close or reload the tab and it goes on. If EdithOS itself is closed, open
     the run and press Resume. A Space's check command runs after each task and the brain sees the result.
   - Every task costs at least one more call to the brain, so for small things a normal chat is cheaper.
-  - **Gemini:** making images needs Full access. The **Blender** box lets that worker use the Blender you have open,
-    without Full access; it can run any Python there, so only turn it on for work you trust.
+  - **Tools (the plug button):** every AI keeps its own skills. Tick the MCP servers (connectors) each one may use; with
+    Full access it may use them all. A connector you don't tick is refused. **Files only** (Claude) leaves out skills and
+    connectors: in our test the same small job took about 16k tokens instead of 184k. Good for a brain that only plans
+    and checks, or for a worker that only writes files.
+  - **Gemini:** making images needs Full access. Blender works without it, but it can run any Python on your computer, so
+    only allow it for work you trust.
 - **Team:** put several AIs on one prompt in one page, with live steps in each column. Three more ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.

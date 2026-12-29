@@ -35,7 +35,8 @@ Optional fields for extra features. Leave them out and the AI still works for ch
 | `efforts`, `effortArgs` | Effort levels for the effort menu, and the arguments that pass one (`{effort}`) |
 | `access` | Arguments for each access level: `standard`, `edit` and `full`. `standard` is also used when a chat sets nothing |
 | `slimArgs` | Optional. Arguments for calls that need no tools or files (the brain's questions), to save tokens |
-| `workerTools` | Optional. Extra tools a worker in Orchestrate may get: `id`, `label`, `help` and the `args` that allow it |
+| `leanArgs` | Optional. Arguments for Files only in Orchestrate: no skills, plugins or MCP, just reading and writing files |
+| `mcp.allowArgs`, `mcp.allowEach`, `mcp.allowRule` | How this tool allows an MCP server for one run: one argument for all (`{tools}`), arguments per server (`{name}`), or an agy permission rule. `mcp.allowOnly` limits a server to some tools |
 | `workerNote` | Optional. A short note next to this AI as a worker, shown without Full access |
 | `events` | How to read the tool's live events for the activity panel: `claude-stream`, `codex-json` or `agy-stream` (needs `output: "jsonl"`) |
 
