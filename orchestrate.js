@@ -163,7 +163,7 @@ function questionsPrompt(run, io) {
   return `You are the lead of a small team of AIs. Before anyone builds, find out what the user really wants, so no work is wasted on the wrong thing.\n\n${goalBlock(run, io)}\n\n` +
     `List what is missing whose answer would change what gets made: purpose, audience, form, must-haves, things to avoid, material they already have, references. Skip anything the goal, the files or what you know about the user already answers, and anything you can settle well yourself.\n` +
     (run.ask === "always" ? `Ask at least one question, at most ${MAX_QUESTIONS}.` : `If the goal is already clear enough to build the right thing, return an empty list. Otherwise ask at most ${MAX_QUESTIONS}, the most important first.`) +
-    `\nWrite in the user's language, short and plain. Give 2 to 4 concrete options for each and recommend one.\n\n${JSON_ONLY}\n{"questions":[{"q":"...","why":"what the answer changes","options":["...","..."],"recommended":"one of the options, word for word"}]}`;
+    `\nWrite in the user's language, short and plain, and don't mention the workers. Give 2 to 4 concrete options for each and recommend one.\n\n${JSON_ONLY}\n{"questions":[{"q":"...","why":"what the answer changes","options":["...","..."],"recommended":"one of the options, word for word"}]}`;
 }
 
 function briefPrompt(run, io) {
@@ -171,14 +171,15 @@ function briefPrompt(run, io) {
   const change = run.note ? `\n\nTHE BRIEF SO FAR\n${run.brief}\n\nTHE USER WANTS THIS CHANGED\n${run.note}` : "";
   const more = run.ask !== "skip" && run.sets === 1 && !run.note ? `\nOnly if the answers opened a gap that would make the result wrong, return {"questions":[...]} instead, in the same form as before (q, why, options, recommended). This is the last chance to ask.` : "";
   return `You are the lead of a small team of AIs. Write the brief the team will build from.\n\n${goalBlock(run, io)}${qa}${change}\n\n` +
-    `Half a page of Markdown, in the user's language, with these parts: Purpose, Audience, Must have, Must not have, References, Done looks like, Assumptions. Be concrete. Put everything you decided yourself under Assumptions, so the user can correct it.${more}\n\n${JSON_ONLY}\n{"brief":"the Markdown"}`;
+    `Half a page of Markdown, in the user's language, with these parts: Purpose, Audience, Must have, Must not have, References, Done looks like, Assumptions. Be concrete, and don't say who does what. Put everything you decided yourself under Assumptions, so the user can correct it.${more}\n\n${JSON_ONLY}\n{"brief":"the Markdown"}`;
 }
 
 function planPrompt(run, io) {
   const change = run.note ? `\n\nYOUR PLAN SO FAR\n${JSON.stringify({ summary: run.summary, tasks: run.tasks.map(({ id, title, worker, goal, inputs, outputs, guardrails, doneWhen, dependsOn }) => ({ id, title, worker, goal, inputs, outputs, guardrails, doneWhen, dependsOn })) })}\n\nTHE USER WANTS THIS CHANGED\n${run.note}` : "";
   return `You are the lead of a small team of AIs. Plan the work; don't do it, and don't change any files.\n\n${goalBlock(run, io)}\n\nTHE APPROVED BRIEF (also in ${run.briefFile})\n${run.brief}${change}\n\n` +
-    `Split it into as few tasks as make sense, at most ${MAX_TASKS}. They run one at a time in the same folder. A worker sees only its own task, the brief and short reports of the tasks it depends on, so each goal must stand on its own. Work passes between workers as files.\n` +
-    `Give each task to the worker that suits it. outputs are the files or folders it must produce (relative paths); nothing else should change. guardrails say what not to do or touch. doneWhen are checks someone can observe in the files. For visual work, also ask for a PNG picture of the result when the worker can make one.\n\n` +
+    `Split it into as few tasks as make sense, at most ${MAX_TASKS}. They run one at a time in the same folder. A worker sees only its own task, the brief and short reports of the tasks it depends on, so each goal must stand on its own. Work passes between workers as files. You check every result yourself afterwards, so don't add tasks that only check, review or proofread.\n` +
+    (run.access === "full" ? "" : "The workers can write files but may not be allowed to run commands, so don't ask for things that need a browser, a build or a script.\n") +
+    `Give each task to the worker that suits it. outputs are the files or folders it must produce (relative paths); nothing else should change. guardrails say what not to do or touch. doneWhen are checks someone can observe in the files. ${run.access === "full" ? "For visual work, also ask for a PNG picture of the result." : ""}\n\n` +
     `${JSON_ONLY}\n{"summary":"two or three sentences for the user","tasks":[{"id":"t1","title":"...","worker":"w1","goal":"...","inputs":["path"],"outputs":["path"],"guardrails":["..."],"doneWhen":["..."],"dependsOn":[]}]}`;
 }
 
@@ -271,7 +272,7 @@ const STEPS = {
     }
     t.changes = await io.changes(t.before);
     const missing = t.outputs.filter((o) => !io.exists(o));
-    if (missing.length) t.review = { verdict: "redo", reason: `Missing: ${missing.join(", ")}`, fix: `These files are missing: ${missing.join(", ")}. Produce them.` }; // no need to ask the brain
+    if (missing.length) t.review = { verdict: "redo", reason: `Missing: ${missing.join(", ")}`, fix: `These files are missing: ${missing.join(", ")}. Produce them. If a tool or command was refused, don't try it again: write the files without it.` }; // no need to ask the brain
     else {
       t.check = t.changes ? await io.check() : null;
       const prompt = reviewPrompt(run, t, t.changes ? await io.diff(t.changes) : "");
@@ -296,4 +297,7 @@ async function advance(run, io) {
   }
 }
 
-module.exports = { ACTIVE, createRun, act, advance, nextTask, parseJson, readPlan, readQuestions, safePath, outside, workPrompt, reviewPrompt };
+// The server went away while it worked: the same as a stop, so it can be resumed.
+const interrupt = (run) => halt(run, new Halt("stopped"));
+
+module.exports = { ACTIVE, createRun, interrupt, act, advance, nextTask, parseJson, readPlan, readQuestions, safePath, outside, workPrompt, reviewPrompt };

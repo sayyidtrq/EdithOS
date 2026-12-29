@@ -34,6 +34,9 @@ Optional fields for extra features. Leave them out and the AI still works for ch
 | `sessionList` | How to list existing sessions: `claude-projects`, `agy-conversations` or `codex-index`. With `claude-projects` the app also shows a session's earlier messages |
 | `efforts`, `effortArgs` | Effort levels for the effort menu, and the arguments that pass one (`{effort}`) |
 | `access` | Arguments for each access level: `standard`, `edit` and `full`. `standard` is also used when a chat sets nothing |
+| `slimArgs` | Optional. Arguments for calls that need no tools or files (the brain's questions), to save tokens |
+| `workerTools` | Optional. Extra tools a worker in Orchestrate may get: `id`, `label`, `help` and the `args` that allow it |
+| `workerNote` | Optional. A short note next to this AI as a worker, shown without Full access |
 | `events` | How to read the tool's live events for the activity panel: `claude-stream`, `codex-json` or `agy-stream` (needs `output: "jsonl"`) |
 
 The logos in `public/logos/` are simple stand-ins, not the companies' official logos.

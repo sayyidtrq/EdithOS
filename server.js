@@ -47,9 +47,10 @@ function loadProviders() {
 }
 
 function publicInfo(p) {
-  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels } = p;
+  const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels, workerNote } = p;
   return {
-    id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels,
+    id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels, workerNote,
+    workerTools: (p.workerTools || []).map(({ id, label, help }) => ({ id, label, help })),
     efforts: p.effortArgs ? p.efforts || [] : [],
     access: Object.keys(p.access || {}),
     canLoadHistory: !!SESSION_HISTORY[p.sessionList],
@@ -924,6 +925,143 @@ const board = require("./board");
 const { TITLE_ASK, cleanTitle } = require("./title.js");
 const { verify, runCheck } = require("./verify.js");
 const jev = require("./jev.js");
+const orch = require("./orchestrate.js");
+
+// ---------- orchestrate: runs ----------
+// A run lives here, not in the page, and is saved in its chat (chat.run) after every change. orchestrate.js decides
+// what happens; this part does it. chat id -> { ctl, dir, live } for the runs this server is working on.
+const orchJobs = new Map();
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+// Two servers can share data/ (a second port), so a run says which one works on it.
+const orchElsewhere = (id, run) => orch.ACTIVE.has(run.phase) && !orchJobs.has(id) && run.pid !== process.pid && alive(run.pid);
+const orchLost = (id, run) => orch.ACTIVE.has(run.phase) && !orchJobs.has(id) && !orchElsewhere(id, run);
+
+function orchSave(id, run) {
+  const chat = getChat(id);
+  if (!chat) { const j = orchJobs.get(id); if (j) j.ctl.abort(); return; } // deleted meanwhile: don't bring it back
+  chat.run = run; chat.at = Math.max(Date.now(), chat.at + 1);
+  if (!orch.ACTIVE.has(run.phase)) chat.unread = true;
+  if (run.phase === "done" && !chat.messages.some((m) => m.role === "assistant")) chat.messages.push({ role: "assistant", provider: run.brain.provider, model: run.brain.model, content: run.closing, round: 1 });
+  saveChat(chat);
+}
+
+// A provider, model and effort from the page, checked.
+function orchMember(m, isWorker) {
+  const p = loadProviders()[m && m.provider];
+  if (!p || !findBin(p.command)) throw httpErr(400, `${p ? p.name : "That AI"} is not installed.`);
+  const model = SAFE_ID.test(String(m.model || "")) ? String(m.model || "") : "", known = (p.models || []).find((x) => x.id === model && x.id);
+  const effort = (p.efforts || []).includes(m.effort) ? m.effort : "";
+  return { provider: p.id, model, effort, label: known && known.label.startsWith(p.name) ? known.label : p.name + (model ? ` ${known ? known.label : model}` : ""),
+    ...(isWorker ? { good: cut(m.good, 300).trim(), tools: (p.workerTools || []).map((t) => t.id).filter((t) => Array.isArray(m.tools) && m.tools.includes(t)) } : {}) };
+}
+
+function orchIo(id, run, job) {
+  const space = loadSpaces().find((s) => s.id === run.space), { dir } = job;
+  // The last steps of whoever is working, for the page.
+  const onStep = (s) => {
+    const old = s.key && job.live.steps.find((x) => x.key === s.key);
+    if (old) { if (s.text) old.text = s.text; if (s.delta) old.text += s.delta; if (s.state) old.state = s.state; return; }
+    if (s.text || s.delta) job.live.steps = [...job.live.steps, { key: s.key, kind: s.kind, text: s.text || s.delta, state: s.state || "" }].slice(-30);
+  };
+  const call = async (m, who, prompt, { session = "", access = "standard", extraArgs = [], memory = false } = {}) => {
+    const p = loadProviders()[m.provider];
+    if (!p) return { ok: false, ms: 0, error: m.label + " is no longer set up." };
+    job.live = { who, start: Date.now(), steps: [] };
+    let msgs = [{ role: "user", content: prompt, name: "" }];
+    if (memory && run.memory) msgs = withMemory(msgs, space ? space.memoryTags : []);
+    if (space && space.instructions) msgs = withInstructions(msgs, space);
+    const go = (s) => ask(p, m.model, msgs, { session: s, cwd: dir, effort: m.effort, access, extraArgs, onStep, signal: job.ctl.signal });
+    let out = await go(session);
+    if (out.sessionLost) out = await go("");
+    logUsage({ t: Date.now(), provider: m.provider, model: m.model, effort: m.effort, kind: "team", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
+    return memory ? keepMemories(p, out) : out;
+  };
+  return {
+    save: () => orchSave(id, run),
+    listing: () => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !/^(\.git|\.ai-attachments|node_modules)$/.test(e.name)).slice(0, 60).map((e) => e.name + (e.isDirectory() ? "/" : "")).join("\n"); } catch { return ""; } },
+    // slim: a call that needs no files or tools runs without them (about 1k tokens instead of 50k on Claude).
+    brain: async (prompt, { slim, memory } = {}) => {
+      const p = loadProviders()[run.brain.provider] || {}, small = slim && p.slimArgs && !fs.readdirSync(dir).length;
+      const out = await call(run.brain, "brain", prompt, { memory, session: small ? "" : run.session, extraArgs: small ? p.slimArgs : [] });
+      if (!small && out.session) run.session = out.session;
+      return out;
+    },
+    worker: (w, t, prompt) => call(w, t.id, prompt, { session: t.fix ? t.session : "", access: run.access,
+      extraArgs: ((loadProviders()[w.provider] || {}).workerTools || []).filter((x) => (w.tools || []).includes(x.id)).flatMap((x) => x.args) }),
+    snapshot: () => snapshot(dir),
+    changes: (before) => changesSince(dir, before),
+    exists: (f) => fs.existsSync(path.join(dir, f)),
+    check: async () => (space && space.check ? { command: space.check, ...(await runCheck(space.check, dir, { signal: job.ctl.signal })) } : null),
+    diff: async (c) => {
+      const all = await Promise.all(c.files.filter((f) => f.add != null).slice(0, 12).map((f) => changeDiff(dir, c.before, c.after, f.path)));
+      return all.map((d) => d.diff || "").join("\n").slice(0, 8000);
+    },
+  };
+}
+
+// brief.md, or the next free name: a file this run didn't write is never overwritten.
+function briefName(dir, mine) {
+  if (mine) return mine;
+  for (let n = 1; ; n++) { const f = n === 1 ? "brief.md" : `brief-${n}.md`; if (!fs.existsSync(path.join(dir, f))) return f; }
+}
+function writeBrief(dir, file, text, mine) {
+  if (!/^[\w-]+\.md$/i.test(file)) throw httpErr(400, "Name the brief like brief.md.");
+  try { fs.writeFileSync(path.join(dir, file), text + "\n", { flag: file === mine ? "w" : "wx" }); }
+  catch (e) { throw e.code === "EEXIST" ? httpErr(409, `${file} is already in the folder. Pick another name.`) : e; }
+  return file;
+}
+
+function orchFree(run) {
+  const dir = resolveFolder(run.dir);
+  if ([...orchJobs.values()].some((j) => j.dir === dir)) throw httpErr(409, "Another run is working in this folder. Wait for it or stop it first.");
+  return dir;
+}
+function orchGo(id, run) {
+  if (!orch.ACTIVE.has(run.phase)) return orchSave(id, run);
+  const dir = orchFree(run);
+  const job = { dir, ctl: new AbortController(), live: { who: "", start: Date.now(), steps: [] } };
+  orchJobs.set(id, job); run.pid = process.pid;
+  orchSave(id, run);
+  orch.advance(run, orchIo(id, run, job)).catch((e) => console.error("Orchestrate: " + e.message)).finally(() => orchJobs.delete(id));
+}
+
+function orchStart(b) {
+  const dir = resolveFolder(b.cwd);
+  if (dir === WORKDIR_REAL) throw httpErr(400, "Pick a project folder first: the work is kept there.");
+  if (!["edit", "full"].includes(b.access)) throw httpErr(400, "The workers must be able to write files. Set access to Can edit files or Full access.");
+  const run = orch.createRun({ goal: b.goal, ask: b.ask, brain: orchMember(b.brain), workers: (Array.isArray(b.workers) ? b.workers : []).map((w) => orchMember(w, true)) });
+  Object.assign(run, { dir, access: b.access, space: cut(b.space, 40), memory: b.memory !== false });
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), first = run.goal.replace(/\s+/g, " ").slice(0, 60);
+  saveChat({ id, title: first, at: Date.now(), cwd: dir, team: true, access: run.access, ...(run.space ? { space: run.space } : {}), ...(run.memory ? {} : { memory: false }), sessions: {},
+    messages: [{ role: "user", content: run.goal, round: 1, mode: "orchestrate" }], run });
+  try { orchGo(id, run); } catch (e) { chatDb().prepare("DELETE FROM chats WHERE id = ?").run(id); throw e; }
+  makeTitle(run.brain.provider, run.goal).then((t) => { const c = t && getChat(id); if (c && c.title === first) { c.title = t; c.at++; saveChat(c); } }).catch(() => {});
+  return { ok: true, chat: id };
+}
+
+function orchAct(b) {
+  const id = String(b.chat || ""), chat = CHAT_ID.test(id) && getChat(id);
+  if (!chat || !chat.run) throw httpErr(404, "No such run.");
+  const { run } = chat, job = orchJobs.get(id);
+  if (orchElsewhere(id, run)) throw httpErr(409, "Another EdithOS server is working on this run.");
+  if (job) { if (b.action !== "stop") throw httpErr(409, "It's still working. Stop it first."); job.ctl.abort(); return { ok: true }; }
+  if (orchLost(id, run)) orch.interrupt(run);
+  if (b.action !== "stop") orchFree(run);
+  if (b.brain) b.brain = orchMember(b.brain);
+  orch.act(run, String(b.action), b, { writeBrief: (file, text, mine) => writeBrief(resolveFolder(run.dir), file, text, mine) });
+  orchGo(id, run);
+  return { ok: true };
+}
+
+function orchView(id) {
+  const chat = CHAT_ID.test(id) && getChat(id);
+  if (!chat || !chat.run) throw httpErr(404, "No such run.");
+  const { run } = chat, job = orchJobs.get(id), lost = orchLost(id, run);
+  if (lost) { orch.interrupt(run); run.phase = "interrupted"; }
+  const { session, pid, ...rest } = run;
+  return { ok: true, title: chat.title, at: chat.at, live: job ? job.live : null, elsewhere: orchElsewhere(id, run),
+    run: { ...rest, ...(run.phase === "brief" ? { briefFile: briefName(run.dir, run.briefFile) } : {}), tasks: run.tasks.map(({ session: s, before, ...t }) => ({ ...t, outside: orch.outside(t) })) } };
+}
 
 // If this answer changed files and its Space has a check command, check them and let the AI fix failures.
 async function checked(p, model, messages, first, opts, spaceId, dir, before) {
@@ -1263,6 +1401,21 @@ const server = http.createServer(async (req, res) => {
       const p = provider();
       return send(res, 200, { ...(await listMcp(p, q("fresh") === "1")), signIn: (p.mcp && p.mcp.signIn) || "" });
     }
+    if (url.pathname.startsWith("/api/orchestrate")) {
+      if (!chatDb()) throw httpErr(400, "Orchestrate needs the database (Node 22.5 or newer).");
+      if (req.method === "GET" && url.pathname === "/api/orchestrate") return send(res, 200, orchView(q("chat")));
+      if (req.method === "GET" && url.pathname === "/api/orchestrate/file") {
+        const chat = CHAT_ID.test(q("chat")) && getChat(q("chat"));
+        if (!chat || !chat.run) throw httpErr(404, "No such run.");
+        return sendRaw(req, res, { id: "run", path: chat.run.dir, base: realDir(chat.run.dir) }, q("path"));
+      }
+      if (req.method !== "POST") return send(res, 404, { error: "Not found" });
+      if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
+      const b = JSON.parse(await readBody(req) || "{}");
+      if (url.pathname === "/api/orchestrate/start") return send(res, 200, orchStart(b));
+      if (url.pathname === "/api/orchestrate/act") return send(res, 200, orchAct(b));
+      return send(res, 404, { error: "Not found" });
+    }
     if (req.method === "POST" && url.pathname === "/api/judge") {
       if (!/^application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON." });
       const r = await jev.judge(JSON.parse(await readBody(req) || "{}").prompt);
@@ -1422,9 +1575,14 @@ const server = http.createServer(async (req, res) => {
         // an older copy from the page doesn't overwrite it; the page pulls the new one instead.
         const had = body.chat && chatDb().prepare("SELECT at FROM chats WHERE id = ?").get(String(body.chat.id));
         if (had && had.at > Number(body.chat.at)) return send(res, 200, { ok: true, stale: true });
+        // A run belongs to the server: the page may only change what is around it.
+        const kept = had && getChat(body.chat.id);
+        if (kept && kept.run) { const { title, pinned, unread } = body.chat; saveChat({ ...kept, title, pinned, unread }); return send(res, 200, { ok: true }); }
         saveChat(body.chat); return send(res, 200, { ok: true });
       }
-      if (url.pathname === "/api/chats/delete") { chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id)); return send(res, 200, { ok: true }); }
+      if (url.pathname === "/api/chats/delete") {
+        const job = orchJobs.get(String(body.id)); if (job) job.ctl.abort();
+        chatDb().prepare("DELETE FROM chats WHERE id = ?").run(String(body.id)); return send(res, 200, { ok: true }); }
       if (url.pathname === "/api/chats/import") return send(res, 200, { ok: true, added: importChats(Array.isArray(body.chats) ? body.chats : []) });
       return send(res, 404, { error: "Not found" });
     }
