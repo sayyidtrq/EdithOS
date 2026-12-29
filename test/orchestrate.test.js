@@ -118,3 +118,67 @@ test("files changed outside the task's outputs are pointed out", () => {
   assert.deepStrictEqual(O.outside(t), ["server.js"]);
   assert.match(O.reviewPrompt({ brief: "B" }, t, ""), /CHANGED WITHOUT BEING ASKED\n- server\.js\n\nLOOK AT THESE PICTURES YOURSELF\n- img\/x\.png/);
 });
+
+// ---------- rounds ----------
+const pass = { verdict: "pass", reason: "fine" };
+// One finished round of two tasks, with a round left for later or not.
+async function finished(later = []) {
+  const io = fake({ brain: [pass, pass, "Round note"] }), run = await approved([task("a"), task("b")], io);
+  run.later = later; await O.advance(run, io); return run;
+}
+const say = async (run, sorted, more = [], opts = {}) => { const io = fake({ brain: [sorted, ...more], ...opts }); O.act(run, "feedback", { text: "hm" }); await O.advance(run, io); return io; };
+
+test("a round with more to come stops at a checkpoint; the next plan gets unique ids and a new session", async () => {
+  const run = await finished(["menu page"]); assert.deepStrictEqual([run.phase, run.closing], ["checkpoint", "Round note"]);
+  const io = fake({ brain: [{ summary: "S2", tasks: [task("a"), task("c", { dependsOn: ["a"] })], later: [] }] });
+  run.session = "old"; O.act(run, "continue"); assert.strictEqual(run.session, ""); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.round, run.tasks.map((t) => [t.id, t.dependsOn])], ["plan", 2, [["r2-a", []], ["r2-c", ["r2-a"]]]]);
+  assert.match(io.log[0][1], /ROUND 2\. FINISHED IN EARLIER ROUNDS \(leave it as it is\)\n- a: a \(done\)/); assert.match(io.log[0][1], /OUTLINED FOR LATER\n- menu page/);
+  O.act(run, "approve"); await O.advance(run, fake({ brain: [pass, pass, "note 2"] })); assert.strictEqual(run.phase, "done");
+  assert.strictEqual((await finished()).phase, "done"); // a small job is one round
+});
+
+test("a tweak redoes only the task it touches, in its old session, after you approve the sorting", async () => {
+  const run = await finished(); await say(run, { items: [{ kind: "tweak", what: "bigger title", redo: ["b"] }] });
+  assert.deepStrictEqual([run.phase, run.tasks.map((t) => t.status)], ["feedback", ["done", "done"]]);
+  O.act(run, "apply"); const io = fake({ brain: [pass, "note"] }); await O.advance(run, io);
+  assert.deepStrictEqual([run.phase, run.round, run.tasks.map((t) => t.id), io.log.filter((x) => x[0] !== "brain").length], ["done", 2, ["b"], 1]);
+  assert.match(io.log[0][1], /The user wants this changed: bigger title/); assert.match(io.log[1][1], /THE USER ASKED FOR THIS CHANGE[^\n]*\nbigger title/);
+  assert.deepStrictEqual(run.rounds[0].tasks.map((t) => t.status), ["done", "done"]);
+});
+
+test("a change of direction rewrites the brief, keeps finished tasks and plans again", async () => {
+  const run = await finished(["old idea"]), dir = { items: [{ kind: "direction", what: "for investors", redo: ["a"] }, { kind: "idea", what: "a blog", redo: ["a"] }], brief: "New brief" };
+  await say(run, dir); assert.strictEqual(run.brief, "The brief"); // not before the approval
+  const io = fake({ brain: [{ summary: "S", tasks: [task("x")], later: ["a blog"] }] }); O.act(run, "apply", {}, io);
+  assert.deepStrictEqual([io.files["brief.md"], run.brief, run.later], ["New brief", "New brief", ["old idea", "a blog"]]);
+  await O.advance(run, io); assert.deepStrictEqual([run.phase, run.rounds[0].tasks.length], ["plan", 2]);
+  assert.match(io.log[0][1], /except what has to change in: a\)/); assert.match(io.log[0][1], /This round has to deal with:\n- for investors/);
+});
+
+test("an idea waits for later; a sorting can be corrected or dropped", async () => {
+  const run = await finished(); await say(run, { items: [{ kind: "idea", what: "dark mode" }] }); O.act(run, "apply");
+  assert.deepStrictEqual([run.phase, run.later, run.round], ["checkpoint", ["dark mode"], 1]);
+  await say(run, { items: [{ kind: "idea", what: "x" }] }); assert.throws(() => O.act(run, "apply", { items: [{ kind: "tweak", what: "x", redo: [] }] }), /Pick the task to redo/);
+  O.act(run, "dismiss"); assert.deepStrictEqual([run.phase, run.later], ["checkpoint", ["dark mode"]]);
+  await say(run, { items: [{ kind: "tweak", what: "x", redo: ["nope"] }] }, [{ items: [{ kind: "direction", what: "y", redo: [] }] }]);
+  assert.deepStrictEqual([run.phase, run.resume], ["failed", "sorting"]); // unknown task, then a direction without a brief
+});
+
+test("feedback while running waits for the task to end; the rest goes on", async () => {
+  const io = fake({ brain: [pass, { items: [{ kind: "tweak", what: "red", redo: ["a", "b"] }] }] }), run = await approved([task("a"), task("b")], io);
+  const worker = io.worker; io.worker = async (...x) => { io.worker = worker; O.act(run, "feedback", { text: "make it red" }); return worker(...x); };
+  await O.advance(run, io); assert.deepStrictEqual([run.phase, run.tasks.map((t) => t.status)], ["feedback", ["done", "waiting"]]);
+  O.act(run, "apply"); const io2 = fake({ brain: [pass, pass, "note"] }); await O.advance(run, io2);
+  assert.deepStrictEqual([run.phase, run.round, io2.log.filter((x) => x[0] !== "brain").length], ["done", 1, 2]);
+  assert.match(io2.log.filter((x) => x[0] !== "brain")[1][1], /TASK: b[\s\S]*THE USER ASKED FOR THIS[^\n]*\nred/);
+});
+
+test("finishing after several rounds writes one note over all of them; old runs still open", async () => {
+  const run = await finished(["more"]); O.act(run, "finish"); assert.strictEqual(run.phase, "done"); // one round: the note is there already
+  const two = await finished(["more"]); await say(two, { items: [{ kind: "tweak", what: "t", redo: ["a"] }] }); O.act(two, "apply"); await O.advance(two, fake({ brain: [pass, "n"] }));
+  assert.strictEqual(two.phase, "checkpoint"); O.act(two, "finish"); const io = fake({ brain: ["All of it"] }); await O.advance(two, io);
+  assert.strictEqual(two.closing, "All of it"); assert.match(io.log[0][1], /- a \(done\)[\s\S]*- b \(done\)/);
+  const old = await finished(); for (const k of ["round", "rounds", "later", "inbox"]) delete old[k];
+  await say(old, { items: [{ kind: "idea", what: "z" }] }); assert.strictEqual(old.phase, "feedback");
+});
