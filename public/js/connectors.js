@@ -4,11 +4,10 @@
 
 // ---------- connectors ----------
 // The MCP servers each AI already has (Claude's claude.ai connectors and plugins, Codex's servers, agy's).
-// Claude asks before using one, and a question is a refusal here, so a chat allows the ones it needs.
-// Codex uses its servers freely, so a chat can turn one off instead.
+// Each AI asks before using one, and a question is a refusal here, so a chat allows the ones it needs.
 const mcpState = {};
 const mcpOf = (chat, p) => ({ mcpAllow: (chat.mcpAllow || {})[p.id] || [], mcpOff: (chat.mcpOff || {})[p.id] || [] });
-const mcpMode = (pid) => (pid === "claude" ? "allow" : pid === "chatgpt" ? "off" : "none");
+const mcpMode = (pid) => (["claude", "chatgpt", "gemini"].includes(pid) ? "allow" : "none");
 async function loadTools(pid, fresh = false) {
   const st = mcpState[pid] || (mcpState[pid] = {});
   if (st.loading) return st.loading;

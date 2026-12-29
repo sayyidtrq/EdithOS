@@ -113,6 +113,14 @@ test("nothing runs before the plan is approved, and edits are checked", async ()
   assert.deepStrictEqual(run.tasks.map((t) => [t.id, t.dependsOn]), [["b", []]]);
 });
 
+test("the brain knows what each worker may use, and the worker too", () => {
+  const run = O.createRun({ goal: "g", brain: { provider: "claude" }, workers: [{ provider: "gemini", label: "Gemini", mcp: ["blender"] }, { provider: "claude", label: "Claude", lean: true }] });
+  run.brief = "B"; const t = { ...task("a"), inputs: [], guardrails: [] };
+  assert.match(O.workPrompt(run, t), /You can use its own skills and these MCP servers: blender\./);
+  assert.match(O.workPrompt(run, { ...t, worker: "w2" }), /files only, no skills or MCP/);
+  assert.match(O.workPrompt({ ...run, access: "full" }, t), /all its MCP servers/);
+});
+
 test("files changed outside the task's outputs are pointed out", () => {
   const t = { ...task("a", { outputs: ["img", "a.txt"] }), guardrails: [], changes: { files: [{ path: "img/x.png", status: "A" }, { path: "a.txt", status: "M" }, { path: "server.js", status: "M" }] } };
   assert.deepStrictEqual(O.outside(t), ["server.js"]);

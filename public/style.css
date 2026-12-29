@@ -719,7 +719,7 @@ button.file-chip:hover { color: var(--ink); }
 .orch-setup { flex: 1; min-height: 0; overflow-y: auto; padding: 32px; container-type: inline-size; }
 .orch-start { max-width: 760px; margin: 0 auto; }
 .orch-start h2 { font-size: 20px; line-height: 28px; margin: 0 0 24px; }
-.orch-grid { display: grid; grid-template-columns: auto 16px auto minmax(96px, 168px) auto minmax(96px, 1fr) 28px; align-items: center; gap: 8px; }
+.orch-grid { display: grid; grid-template-columns: auto 16px auto minmax(96px, 168px) auto minmax(96px, 1fr) minmax(28px, auto) 28px; align-items: center; gap: 8px; }
 .orch-row, .orch-grid .orch-pick { display: contents; }
 .orch-grid .select { width: 100%; }
 .orch-role { font-size: 13px; color: var(--ink-2); padding-right: 8px; white-space: nowrap; }
@@ -835,3 +835,5 @@ button.file-chip:hover { color: var(--ink); }
 @media (max-width: 760px) { .orch-setup { padding: 16px; } .orch-actions .orch-change { margin-left: 0; flex: 1 1 100%; } .orch-task-head { flex-wrap: wrap; } }
 /* Same column as the setup above it. */
 .orch-setup:not([hidden]) ~ .composer > .box { max-width: 760px; margin: 0 auto; }
+.orch-grid .orch-plug { width: auto; min-width: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.orch-plug.on { color: var(--accent-text); }

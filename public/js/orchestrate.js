@@ -11,9 +11,9 @@ const TASK_STATUS = { waiting: "Waiting", working: "Working", checking: "Checkin
 // ---------- setup ----------
 let orchSet = store.get("orch", null);
 function orchSetup() {
-  if (orchSet) return orchSet;
+  if (orchSet) { for (const m of [orchSet.brain, ...orchSet.workers]) if (m.tools) { m.mcp = [...(m.mcp || []), ...m.tools]; delete m.tools; } return orchSet; } // saved before connectors
   const has = (id) => providers.find((p) => p.id === id && p.installed), first = providers.find((p) => p.installed) || {};
-  const m = (p) => ({ provider: p.id, model: modelOf(p) || "", effort: effortOf(p) || "", good: p.goodFor || "", tools: [] });
+  const m = (p) => ({ provider: p.id, model: modelOf(p) || "", effort: effortOf(p) || "", good: p.goodFor || "", mcp: [], lean: false });
   return (orchSet = { ask: "auto", brain: m(has("claude") || first), workers: providers.filter((p) => p.installed).map(m) });
 }
 const orchStore = () => store.set("orch", orchSet);
@@ -29,7 +29,7 @@ function memberPick(m, name, onChange) {
   const box = orchEl(`<span class="orch-pick"></span>`), p = byId[m.provider];
   const ai = orchEl(`<select class="select sm" aria-label="${esc(name)}: AI"></select>`);
   for (const x of providers) { const o = new Option(x.name, x.id, false, x.id === m.provider); o.disabled = !x.installed; ai.add(o); }
-  ai.onchange = () => { Object.assign(m, { provider: ai.value, model: "", effort: "", tools: [], ...("good" in m ? { good: byId[ai.value].goodFor || "" } : {}) }); onChange(); };
+  ai.onchange = () => { Object.assign(m, { provider: ai.value, model: "", effort: "", mcp: [], lean: false, ...("good" in m ? { good: byId[ai.value].goodFor || "" } : {}) }); onChange(); };
   const mo = orchEl(`<select class="select sm" aria-label="${esc(name)}: model"></select>`);
   for (const x of p ? p.models : []) mo.add(new Option(x.label, x.id, false, x.id === m.model));
   if (m.model && p && !p.models.some((x) => x.id === m.model)) mo.add(new Option(m.model, m.model, false, true));
@@ -45,6 +45,34 @@ function memberPick(m, name, onChange) {
   return box;
 }
 
+// What one member may use: its skills, and the MCP servers you allow. "Files only" leaves both out to save tokens.
+function orchToolsBtn(m, name, redo) {
+  const n = (m.mcp || []).length, p = byId[m.provider] || {}, full = teamChat && teamChat.access === "full";
+  const b = orchEl(`<button type="button" class="icon-btn orch-plug${n || (full && !m.lean) ? " on" : ""}" aria-label="${esc(name)}: tools">${icon(m.lean ? "file" : "plug")}${n && !full ? `<span>${n}</span>` : ""}</button>`);
+  b.title = m.lean ? "Files only" : full ? "Skills and every connector (Full access)" : n ? `Skills and ${n} connector${n === 1 ? "" : "s"}` : "Skills. Click to allow connectors";
+  b.onclick = () => orchToolsMenu(b, m, name, p, redo); return b;
+}
+async function orchToolsMenu(anchor, m, name, p, redo) {
+  let st = mcpState[p.id];
+  if (!st || (!st.servers && !st.error)) { toast(`Checking ${p.name}'s connectors…`); st = await loadTools(p.id); }
+  if (!anchor.isConnected) return;
+  // A choice redraws the setup, so open the menu again on the new button: several can be ticked in a row.
+  const again = (change) => () => { change(); redo(); const b = $(`#orchSetup [aria-label="${name}: tools"]`); if (b) orchToolsMenu(b, m, name, p, redo); };
+  const items = [], allowed = m.mcp || [], full = teamChat && teamChat.access === "full";
+  if (p.canLean) items.push({ label: "Files only", icon: m.lean ? "check" : "file", sub: m.lean ? "On: no skills or connectors" : "Fewest tokens", onClick: again(() => { m.lean = !m.lean; if (m.lean) m.mcp = []; }) }, "-");
+  items.push({ heading: "Connectors" });
+  const usable = (st.servers || []).filter((x) => x.status === "on");
+  if (st.error) items.push({ heading: st.error }); else if (!usable.length) items.push({ heading: "None connected" });
+  if (full && !m.lean) items.push({ heading: "Full access allows all of them" });
+  else for (const x of usable) {
+    const on = allowed.includes(x.id);
+    items.push({ label: shortName(x.name), icon: on ? "check" : "plug", sub: on ? "Allowed" : x.id === "blender" ? "Runs code on this PC" : "", onClick: again(() => { m.lean = false; m.mcp = on ? allowed.filter((y) => y !== x.id) : [...allowed, x.id]; }) });
+  }
+  if (!full && usable.length > 1) items.push("-", allowed.length < usable.length ? { label: "Allow all", icon: "check", onClick: again(() => { m.lean = false; m.mcp = usable.map((x) => x.id); }) } : { label: "Allow none", icon: "minus", onClick: again(() => { m.mcp = []; }) });
+  items.push({ label: "Refresh", icon: "refresh", onClick: async () => { await loadTools(p.id, true); const b = $(`#orchSetup [aria-label="${name}: tools"]`); if (b) orchToolsMenu(b, m, name, p, redo); } });
+  showMenu(anchor, items, { align: "right" });
+}
+
 function renderOrchSetup() {
   const wrap = $("#orchSetup"), s = orchSetup(), redo = () => { orchStore(); renderOrchSetup(); };
   wrap.innerHTML = `<div class="orch-start"><h2>Who does what</h2><div class="orch-grid"></div></div>`;
@@ -54,7 +82,7 @@ function renderOrchSetup() {
   const row = (role, m, name, middle, tools, end) => {
     const r = orchEl(`<div class="orch-row"><span class="orch-role">${role}</span></div>`), pick = memberPick(m, name, redo);
     if (!$(`[aria-label="${name}: effort"]`, pick)) pick.append(orchEl("<span></span>"));
-    r.append(pick, middle, end || orchEl("<span></span>")); if (tools && tools.children.length) r.append(tools); grid.append(r);
+    r.append(pick, middle, orchToolsBtn(m, name, redo), end || orchEl("<span></span>")); if (tools && tools.children.length) r.append(tools); grid.append(r);
   };
   const ask = orchEl(`<select class="select sm" aria-label="Questions before it starts" title="Whether the brain asks you questions first"></select>`);
   for (const [k, v] of Object.entries(ORCH_ASK)) ask.add(new Option(v, k, false, k === s.ask));
@@ -65,21 +93,12 @@ function renderOrchSetup() {
     const good = orchEl(`<input class="input sm" aria-label="${name}: good at" placeholder="Good at" title="Helps the brain pick who does what">`);
     good.value = w.good || ""; good.onchange = () => { w.good = good.value.trim(); orchStore(); };
     const tools = orchEl(`<span class="orch-tools"></span>`);
-    for (const t of p.workerTools || []) {
-      const l = orchEl(`<label class="orch-tool" title="${esc(t.help)}"><input type="checkbox">${esc(t.label)}</label>`), box = $("input", l);
-      box.checked = (w.tools || []).includes(t.id);
-      box.onchange = () => {
-        if (box.checked && !confirm(`${t.help}.\n\nTurn on ${t.label} for this worker?`)) { box.checked = false; return; }
-        w.tools = [...(w.tools || []).filter((x) => x !== t.id), ...(box.checked ? [t.id] : [])]; orchStore();
-      };
-      tools.append(l);
-    }
     if (p.workerNote && c.access !== "full") tools.append(orchEl(`<span class="muted">${esc(p.workerNote)}</span>`));
     const x = s.workers.length > 1 ? orchEl(`<button type="button" class="icon-btn" title="Remove" aria-label="Remove ${name}">${icon("x")}</button>`) : null;
     if (x) x.onclick = () => { s.workers.splice(i, 1); redo(); };
     row(name, w, name, good, tools, x);
   });
-  if (s.workers.length < 5) $(".orch-start", wrap).append(orchBtn("Add worker", () => { s.workers.push({ ...s.workers[s.workers.length - 1], tools: [] }); redo(); }, "btn ghost", "plus"));
+  if (s.workers.length < 5) $(".orch-start", wrap).append(orchBtn("Add worker", () => { s.workers.push({ ...s.workers[s.workers.length - 1], mcp: [...(s.workers[s.workers.length - 1].mcp || [])] }); redo(); }, "btn ghost", "plus"));
 }
 
 let orchStarting = false;

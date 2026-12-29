@@ -232,7 +232,9 @@ function halt(run, e) {
 // ---------- what the AIs are told ----------
 
 const JSON_ONLY = "Reply with one JSON object and nothing else: no text around it.";
-const crew = (run) => run.workers.map((w) => `- ${w.id}: ${w.label}${w.good ? `. Good at: ${w.good}` : ""}`).join("\n");
+// What an AI may use, so the brain gives work to one that can do it.
+const canUse = (run, w) => (w.lean ? "files only, no skills or MCP" : `its own skills${run.access === "full" ? " and all its MCP servers" : (w.mcp || []).length ? ` and these MCP servers: ${w.mcp.join(", ")}` : ", no MCP servers"}`);
+const crew = (run) => run.workers.map((w) => `- ${w.id}: ${w.label}${w.good ? `. Good at: ${w.good}` : ""}. Can use: ${canUse(run, w)}`).join("\n");
 const goalBlock = (run, io) => `THE USER'S GOAL\n${run.goal}\n\nFILES ALREADY IN THE PROJECT FOLDER\n${io.listing() || "(empty)"}\n\nWORKERS THAT WILL BUILD IT\n${crew(run)}`;
 
 function questionsPrompt(run, io) {
@@ -266,13 +268,14 @@ function planPrompt(run, io) {
 
 const lines = (title, a) => (a.length ? `\n\n${title}\n${a.map((x) => `- ${x}`).join("\n")}` : "");
 function workPrompt(run, t) {
+  const me = run.workers.find((w) => w.id === t.worker) || {};
   const deps = t.dependsOn.map((d) => run.tasks.find((x) => x.id === d)).filter(Boolean);
   return `You are one worker in a team of AIs. Do only this task, in the current folder.\n\nTASK: ${t.title}\n${t.goal}` +
     lines("READ THESE FIRST", t.inputs) + lines("PRODUCE EXACTLY THESE (relative to the current folder)", t.outputs) +
     lines("DON'T", [...t.guardrails, "Don't change files that aren't listed above", ...(run.access === "full" ? [] : ["Don't run shell commands: here they can be refused, and that can end your work before the files exist. Use your file tools"])]) + lines("DONE WHEN", t.doneWhen) + (t.ask ? `\n\nTHE USER ASKED FOR THIS (it goes before the rest)\n${t.ask}` : "") +
     `\n\nBRIEF FOR THE WHOLE PROJECT\n${run.brief.slice(0, 5000)}` +
     lines("WHAT OTHERS DID BEFORE YOU", deps.map((d) => `${d.title} (${d.status}): ${str(d.report, 800)}`)) +
-    `${t.fix ? `\n\nFIX THIS FROM THE LAST TRY\n${t.fix}` : ""}\n\nThe files are the result, so write them; don't paste their content into your answer. End with a report of at most 8 lines: what you made, what you checked, and anything unfinished or uncertain.`;
+    `${t.fix ? `\n\nFIX THIS FROM THE LAST TRY\n${t.fix}` : ""}\n\nYou can use ${canUse(run, me)}. Use a skill or an MCP tool when it makes this task better.\n\nThe files are the result, so write them; don't paste their content into your answer. End with a report of at most 8 lines: what you made, what you checked, and anything unfinished or uncertain.`;
 }
 
 function reviewPrompt(run, t, diff) {

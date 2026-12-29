@@ -50,7 +50,7 @@ function publicInfo(p) {
   const { id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels, workerNote } = p;
   return {
     id, name, company, goodFor, color, logo, models, login, command, resumeHint, routeHints, routeTasks, routeModels, workerNote,
-    workerTools: (p.workerTools || []).map(({ id, label, help }) => ({ id, label, help })),
+    canLean: !!p.leanArgs,
     efforts: p.effortArgs ? p.efforts || [] : [],
     access: Object.keys(p.access || {}),
     canLoadHistory: !!SESSION_HISTORY[p.sessionList],
@@ -432,6 +432,9 @@ async function ask(p, model, messages, { session = "", cwd = WORKDIR_REAL, name 
   // Connectors this chat allows (they'd ask first, which is a refusal here) or turns off.
   const allow = mcpIds(mcpAllow), off = mcpIds(mcpOff);
   if (p.mcp && p.mcp.allowArgs && allow.length) args.push(...p.mcp.allowArgs.map((a) => a.replace("{tools}", () => allow.map((id) => `mcp__${id}`).join(","))));
+  if (p.mcp && p.mcp.allowEach) for (const n of allow) args.push(...p.mcp.allowEach.map((a) => a.replace("{name}", () => n)));
+  // agy takes permission rules for one session. allowOnly leaves out tools that can cost money (Blender's generators).
+  if (p.mcp && p.mcp.allowRule && allow.length) args.push("--settings", JSON.stringify({ permissions: { allow: allow.flatMap((n) => ((p.mcp.allowOnly || {})[n] || ["*"]).map((t) => p.mcp.allowRule.replace("{name}", () => n).replace("{tool}", () => t))) } }));
   if (p.mcp && p.mcp.offArgs) for (const n of off) args.push(...p.mcp.offArgs.map((a) => a.replace("{name}", () => n)));
   const reader = onStep && EVENT_READERS[p.events];
   const st = {};
@@ -530,7 +533,8 @@ function mcpFromInit(p, j) {
     const id = mcpId(x.name);
     return { name: x.name, id, status: /^(connected|pending)$/.test(x.status) ? "on" : /auth/.test(x.status) ? "auth" : x.status === "disabled" ? "off" : "error", tools: tools.filter((t) => String(t).startsWith(`mcp__${id}__`)).length };
   });
-  mcpCache.set(p.id, { at: Date.now(), servers: list });
+  // A run without MCP (a title, Files only) reports none; that says nothing about what is set up.
+  if (list.length) mcpCache.set(p.id, { at: Date.now(), servers: list });
   return list;
 }
 async function listMcp(p, fresh) {
@@ -954,7 +958,7 @@ function orchMember(m, isWorker) {
   const model = SAFE_ID.test(String(m.model || "")) ? String(m.model || "") : "", known = (p.models || []).find((x) => x.id === model && x.id);
   const effort = (p.efforts || []).includes(m.effort) ? m.effort : "";
   return { provider: p.id, model, effort, label: known && known.label.startsWith(p.name) ? known.label : p.name + (model ? ` ${known ? known.label : model}` : ""),
-    ...(isWorker ? { good: cut(m.good, 300).trim(), tools: (p.workerTools || []).map((t) => t.id).filter((t) => Array.isArray(m.tools) && m.tools.includes(t)) } : {}) };
+    lean: !!(m.lean && p.leanArgs), mcp: m.lean && p.leanArgs ? [] : mcpIds(m.mcp), ...(isWorker ? { good: cut(m.good, 300).trim() } : {}) };
 }
 
 function orchIo(id, run, job) {
@@ -965,14 +969,14 @@ function orchIo(id, run, job) {
     if (old) { if (s.text) old.text = s.text; if (s.delta) old.text += s.delta; if (s.state) old.state = s.state; return; }
     if (s.text || s.delta) job.live.steps = [...job.live.steps, { key: s.key, kind: s.kind, text: s.text || s.delta, state: s.state || "" }].slice(-30);
   };
-  const call = async (m, who, prompt, { session = "", access = "standard", extraArgs = [], memory = false } = {}) => {
+  const call = async (m, who, prompt, { session = "", access = "standard", small = null, memory = false } = {}) => {
     const p = loadProviders()[m.provider];
     if (!p) return { ok: false, ms: 0, error: m.label + " is no longer set up." };
     job.live = { who, start: Date.now(), steps: [] };
     let msgs = [{ role: "user", content: prompt, name: "" }];
     if (memory && run.memory) msgs = withMemory(msgs, space ? space.memoryTags : []);
     if (space && space.instructions) msgs = withInstructions(msgs, space);
-    const go = (s) => ask(p, m.model, msgs, { session: s, cwd: dir, effort: m.effort, access, extraArgs, onStep, signal: job.ctl.signal });
+    const go = (s) => ask(p, m.model, msgs, { session: s, cwd: dir, effort: m.effort, access, mcpAllow: small ? [] : m.mcp, extraArgs: small || (m.lean && p.leanArgs) || [], onStep, signal: job.ctl.signal });
     let out = await go(session);
     if (out.sessionLost) out = await go("");
     logUsage({ t: Date.now(), provider: m.provider, model: m.model, effort: m.effort, kind: "team", ok: out.ok, ms: out.ms, in: out.usage ? out.usage.in : null, out: out.usage ? out.usage.out : null });
@@ -985,12 +989,11 @@ function orchIo(id, run, job) {
     // true: only when the folder is empty; "always": everything it needs is in the prompt.
     brain: async (prompt, { slim, memory } = {}) => {
       const p = loadProviders()[run.brain.provider] || {}, small = slim && p.slimArgs && (slim === "always" || !fs.readdirSync(dir).length);
-      const out = await call(run.brain, "brain", prompt, { memory, session: small ? "" : run.session, extraArgs: small ? p.slimArgs : [] });
+      const out = await call(run.brain, "brain", prompt, { memory, session: small ? "" : run.session, small: small ? p.slimArgs : null });
       if (!small && out.session) run.session = out.session;
       return out;
     },
-    worker: (w, t, prompt) => call(w, t.id, prompt, { session: t.fix ? t.session : "", access: run.access,
-      extraArgs: ((loadProviders()[w.provider] || {}).workerTools || []).filter((x) => (w.tools || []).includes(x.id)).flatMap((x) => x.args) }),
+    worker: (w, t, prompt) => call(w, t.id, prompt, { session: t.fix ? t.session : "", access: run.access }),
     snapshot: () => snapshot(dir),
     changes: (before) => changesSince(dir, before),
     exists: (f) => fs.existsSync(path.join(dir, f)),
