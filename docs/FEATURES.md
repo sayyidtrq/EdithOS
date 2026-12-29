@@ -111,6 +111,11 @@ Everything the app does, in detail. For what each AI can and can't do through it
   3. **Plan:** at most 5 tasks, each with a worker, files to make, limits and checks. Nothing runs until you approve.
   4. **Work:** one task at a time. The brain checks the files, not the claims, and sends a task back at most 2 times. Then,
      or when a worker fails, it stops and asks you: try again, give it to another worker, or skip it.
+  5. **Checkpoint:** bigger work goes in rounds; only the next one is planned in detail. After each you see what was made and
+     what it cost, and go on, finish, or give feedback (also while it works, or after it's done).
+  6. **Feedback:** the brain sorts it, and nothing runs until you approve the sorting. A **tweak** redoes only the tasks you
+     tick, a **change of direction** rewrites `brief.md` and plans the next round again, an **idea** waits for a later round.
+     Finished work you don't tick stays as it is.
   - The run lives in EdithOS, not in the page: close or reload the tab and it goes on. If EdithOS itself is closed, open
     the run and press Resume. A Space's check command runs after each task and the brain sees the result.
   - Every task costs at least one more call to the brain, so for small things a normal chat is cheaper.
