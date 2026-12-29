@@ -239,7 +239,7 @@ function questionsPrompt(run, io) {
   return `You are the lead of a small team of AIs. Before anyone builds, find out what the user really wants, so no work is wasted on the wrong thing.\n\n${goalBlock(run, io)}\n\n` +
     `List what is missing whose answer would change what gets made: purpose, audience, form, must-haves, things to avoid, material they already have, references. Skip anything the goal, the files or what you know about the user already answers, and anything you can settle well yourself.\n` +
     (run.ask === "always" ? `Ask at least one question, at most ${MAX_QUESTIONS}.` : `If the goal is already clear enough to build the right thing, return an empty list. Otherwise ask at most ${MAX_QUESTIONS}, the most important first.`) +
-    `\nWrite in the user's language, short and plain, and don't mention the workers. Give 2 to 4 concrete options for each and recommend one.\n\n${JSON_ONLY}\n{"questions":[{"q":"...","why":"what the answer changes","options":["...","..."],"recommended":"one of the options, word for word"}]}`;
+    `\nWrite in the user's language, short and plain, and don't mention the workers. Each question fits in 12 words. Give 2 to 4 concrete options of at most 6 words for each and recommend one.\n\n${JSON_ONLY}\n{"questions":[{"q":"...","why":"what the answer changes","options":["...","..."],"recommended":"one of the options, word for word"}]}`;
 }
 
 function briefPrompt(run, io) {
@@ -261,7 +261,7 @@ function planPrompt(run, io) {
     `Split the round into as few tasks as make sense, at most ${MAX_TASKS}. They run one at a time in the same folder. A worker sees only its own task, the brief and short reports of the tasks it depends on, so each goal must stand on its own. Work passes between workers as files. You check every result yourself afterwards, so don't add tasks that only check, review or proofread.\n` +
     (run.access === "full" ? "" : "The workers can write files but may not be allowed to run commands, so don't ask for things that need a browser, a build or a script.\n") +
     `Give each task to the worker that suits it. outputs are the files or folders it must produce (relative paths); nothing else should change. guardrails say what not to do or touch. doneWhen are checks someone can observe in the files. ${run.access === "full" ? "For visual work, also ask for a PNG picture of the result." : ""}\n\n` +
-    `${JSON_ONLY}\n{"summary":"two or three sentences for the user","tasks":[{"id":"t1","title":"...","worker":"w1","goal":"...","inputs":["path"],"outputs":["path"],"guardrails":["..."],"doneWhen":["..."],"dependsOn":[]}],"later":["..."]}`;
+    `${JSON_ONLY}\n{"summary":"one sentence for the user, at most 25 words","tasks":[{"id":"t1","title":"...","worker":"w1","goal":"...","inputs":["path"],"outputs":["path"],"guardrails":["..."],"doneWhen":["..."],"dependsOn":[]}],"later":["..."]}`;
 }
 
 const lines = (title, a) => (a.length ? `\n\n${title}\n${a.map((x) => `- ${x}`).join("\n")}` : "");
@@ -284,7 +284,7 @@ function reviewPrompt(run, t, diff) {
     lines("FILES CHANGED", files) + lines("CHANGED WITHOUT BEING ASKED", stray) + lines("LOOK AT THESE PICTURES YOURSELF", pics) +
     (t.check ? `\n\nTHE PROJECT'S CHECK \`${t.check.command}\` ${t.check.ok ? "PASSED" : `FAILED (later tasks may still have to fix that)\n${t.check.output}`}` : "") +
     (diff ? `\n\nDIFF (may be cut)\n${diff}` : "") +
-    `\n\nOpen the files you need. pass: every "done when" holds and it fits the brief. redo: something concrete is wrong; say exactly what to fix. ask_user: only the user can decide; put the question in reason. Small matters of taste are not a reason to redo. Write reason for the user, in the language they wrote their goal in: "${run.goal.replace(/\s+/g, " ").slice(0, 120)}".\n\n${JSON_ONLY}\n{"verdict":"pass|redo|ask_user","reason":"one or two sentences","fix":"what to do, for redo"}`;
+    `\n\nOpen the files you need. pass: every "done when" holds and it fits the brief. redo: something concrete is wrong; say exactly what to fix. ask_user: only the user can decide; put the question in reason. Small matters of taste are not a reason to redo. Write reason for the user, in the language they wrote their goal in: "${run.goal.replace(/\s+/g, " ").slice(0, 120)}".\n\n${JSON_ONLY}\n{"verdict":"pass|redo|ask_user","reason":"one short sentence, two at most","fix":"what to do, for redo"}`;
 }
 
 function sortPrompt(run) {
@@ -296,7 +296,7 @@ function sortPrompt(run) {
 
 function closingPrompt(run, final) {
   const tasks = final ? [...allTasks(run).values()] : run.tasks;
-  return `${final ? "The work is over. Write the closing note" : `Round ${run.round} is over. Write a short note`} for the user, in their language, in Markdown and under 150 words: what was made${final ? "" : " in this round"}, where the files are and how to open them, and what is unverified or was skipped. Be honest about gaps.${final ? "" : " Don't list next steps; they are shown beside it."}\n\nTHE BRIEF\n${run.brief.slice(0, 3000)}\n\nTASKS\n` +
+  return `${final ? "The work is over. Write the closing note" : `Round ${run.round} is over. Write a short note`} for the user, in their language, in Markdown, as at most 5 short bullets without headings, under 80 words in all: what was made${final ? "" : " in this round"}, where the files are and how to open them, and what is unverified or was skipped. Be honest about gaps.${final ? "" : " Don't list next steps; they are shown beside it."}\n\nTHE BRIEF\n${run.brief.slice(0, 3000)}\n\nTASKS\n` +
     tasks.map((t) => `- ${t.title} (${t.status}). Files: ${t.outputs.join(", ")}. Review: ${(t.review && t.review.reason) || "none"}`).join("\n");
 }
 
