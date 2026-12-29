@@ -103,7 +103,20 @@ Everything the app does, in detail. For what each AI can and can't do through it
   the block. The frame can't reach EdithOS or post forms; it may load scripts, styles and fonts from https CDNs.
 - **Markdown prompts:** a prompt written in Markdown (`#` headings, `-` lists, `**bold**`, code) shows formatted
   once sent. While you write, Preview (Alt+P) shows it formatted above the box.
-- **Team:** put several AIs on one prompt in one page, with live steps in each column. Three ways to work:
+- **Orchestrate (in Team, the brain icon):** one AI is the brain, 1 to 5 others are the workers (the same AI can be on it
+  twice). Pick a project folder and **Can edit files**, then give a goal:
+  1. **Questions:** the brain asks at most 5 things that would change the result (or always, or never: your choice).
+  2. **Brief:** half a page you edit and approve. It's saved in the folder as `brief.md`; a file that's already there is
+     never overwritten.
+  3. **Plan:** at most 5 tasks, each with a worker, files to make, limits and checks. Nothing runs until you approve.
+  4. **Work:** one task at a time. The brain checks the files, not the claims, and sends a task back at most 2 times. Then,
+     or when a worker fails, it stops and asks you: try again, give it to another worker, or skip it.
+  - The run lives in EdithOS, not in the page: close or reload the tab and it goes on. If EdithOS itself is closed, open
+    the run and press Resume. A Space's check command runs after each task and the brain sees the result.
+  - Every task costs at least one more call to the brain, so for small things a normal chat is cheaper.
+  - **Gemini:** making images needs Full access. The **Blender** box lets that worker use the Blender you have open,
+    without Full access; it can run any Python there, so only turn it on for work you trust.
+- **Team:** put several AIs on one prompt in one page, with live steps in each column. Three more ways to work:
   - **Side by side:** each answers on its own.
   - **Relay:** the first answers, each next one improves the answer so far, and the lead writes the final one.
   - **Answer, then merge:** each answers, then the lead compares the answers and writes one.
